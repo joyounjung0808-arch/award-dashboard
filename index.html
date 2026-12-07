@@ -109,6 +109,7 @@ td select,td input{border:1px solid var(--line);padding:3px 6px;background:var(-
 .yearh{background:var(--navy);color:#fff;padding:10px 16px;font-size:18px;font-weight:700;margin:26px 0 0}
 .olist{table-layout:fixed}
 .olist th:nth-child(1){width:60px}.olist th:nth-child(2){width:190px}.olist th:nth-child(3){width:110px}.olist th:nth-child(4){width:120px}.olist th.c{width:92px}.olist th.f{width:170px}
+.sync{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;border-top:1px dashed var(--line);padding-top:8px;font-size:13px}.sync select,.sync input{border:1px solid var(--line);padding:5px 7px;background:var(--card)}.sync .note{flex-basis:100%}
 .olist th.fm{width:92px}.fmb{padding:4px 10px;min-height:0;font-size:13px}
 #dlg.fd{width:min(860px,96vw)}
 .sheet{background:#fff;color:#111;padding:26px 30px 20px;font-size:13px;line-height:1.5}
@@ -219,9 +220,11 @@ body.locked #login{display:grid}
    <div class="steps">
     <div class="step">
      <h3>① <span class="yy"></span>년 추천 응답 파일 <span style="color:var(--red)">필수</span></h3>
-     <p>MS Forms 응답 엑셀(.xlsx). OneDrive에 동기화된 응답 파일을 고르면 새 추천이 30초 안에 자동 반영됩니다. 국문·영문 폼 파일을 함께 골라도 됩니다. 연도마다 따로 연결합니다.</p>
+     <p>MS Forms 응답 엑셀(.xlsx). OneDrive에 동기화된 응답 파일을 고르면 아래 일정(기본: 매일 오전 9시)에 새 추천이 자동 반영됩니다. 국문·영문 폼 파일을 함께 골라도 됩니다. 연도마다 따로 연결합니다.</p>
      <div class="st no" id="s-resp">연결 안 됨</div>
      <div class="row"><button class="btn" id="b-resp" type="button">응답 파일 선택</button><button class="btn sec" id="b-resp-x" type="button">연결 해제</button></div>
+     <div class="sync"><label>업데이트 <select id="sync-mode"><option value="daily">매일 정해진 시각</option><option value="live">실시간 (30초마다)</option></select></label>
+      <input type="time" id="sync-time" aria-label="업데이트 시각" step="60"><div class="note" id="sync-info" style="margin:0;font-size:12.5px"></div></div>
     </div>
     <div class="step">
      <h3>② 직원 명부 <span style="color:var(--red)">필수</span></h3>
@@ -528,26 +531,42 @@ const readWB=async f=>XLSX.read(await f.arrayBuffer(),{type:"array",cellDates:tr
 const sigOf=fs=>fs.map(f=>f.name+f.size+f.lastModified).join("|");
 async function loadEmp(force){if(!S.empSrc)return false;const f=await fileOf(S.empSrc);const sig=sigOf([f]);if(!force&&sig===S.empSig)return false;S.empSig=sig;
  S.emps=parseEmp(sheetRows(await readWB(f)));S.byId=new Map(S.emps.map(e=>[e.id,e]));stepOk("#s-emp",`${f.name} · ${S.emps.length}명`);return true}
+/* 응답 파일 업데이트 일정: 매일 정해진 시각(기본 09:00)에 한 번 읽어 그날 하루 숫자를 고정 */
+const SY=()=>CFG.sync||(CFG.sync={mode:"daily",time:"09:00"});
+const DAILY=()=>SY().mode==="daily";
+function lastSlot(now=new Date()){const[h,m]=(SY().time||"09:00").split(":").map(Number);const t=new Date(now);t.setHours(h,m||0,0,0);if(t>now)t.setDate(t.getDate()-1);return t}
+const nextSlot=()=>{const t=lastSlot();t.setDate(t.getDate()+1);return t};
+async function respItems(y,live){const d=YD(y),key=d.src.map(s=>s.name).join("|");
+ if(DAILY()&&!live){const sn=await idb.get("snap:"+y);if(sn&&sn.key===key&&sn.t>=+lastSlot()){d.snapT=new Date(sn.t);return sn.items}}
+ const fs=await Promise.all(d.src.map(fileOf));const items=await Promise.all(fs.map(async f=>({name:f.name,sig:f.name+f.size+f.lastModified,buf:await f.arrayBuffer()})));
+ d.snapT=new Date();if(DAILY()&&items.length)await idb.set("snap:"+y,{t:+d.snapT,key,items});return items}
 async function docFiles(list){const out=[];for(const s of list){if(s.kind==="directory"){for(const f of await readDir(s))if(/\.docx$/i.test(f.name)&&!f.name.startsWith("~$"))out.push(f)}else out.push(await fileOf(s))}return out}
-async function loadYear(y,force){const d=YD(y);if(!d.src.length&&!d.doc.length)return false;const fs=await Promise.all(d.src.map(fileOf)),ds=await docFiles(d.doc);const sig=sigOf(fs)+"||"+sigOf(ds);if(!force&&sig===d.sig)return false;d.sig=sig;
- let recs=[];for(const f of fs)recs=recs.concat(parseResp(y,sheetRows(await readWB(f)),f.name));
+async function loadYear(y,force,live){const d=YD(y);if(!d.src.length&&!d.doc.length)return false;const its=await respItems(y,live),ds=await docFiles(d.doc);const sig=its.map(i=>i.sig).join("|")+"||"+sigOf(ds);if(!force&&sig===d.sig)return false;d.sig=sig;
+ let recs=[];for(const f of its)recs=recs.concat(parseResp(y,sheetRows(XLSX.read(f.buf,{type:"array",cellDates:true})),f.name));
  const warn=[];let nd=0;for(const f of ds){try{const r=parseDocx(y,await unzipEntry(await f.arrayBuffer(),"word/document.xml"),f.name,f.lastModified);recs=recs.concat(r.recs);nd+=r.recs.length;if(r.warn)warn.push(r.warn)}catch(e){warn.push(`${f.name}: ${e.message}`)}}
  d.docInfo={files:ds.length,recs:nd,warn};
- d.recs=recs.sort((a,b)=>(b.time||0)-(a.time||0));d.files=fs.map(f=>f.name);return true}
-async function loadAll(force){
- try{let ch=await loadEmp(force);for(const y of Object.keys(S.Y))if(CFG.years[y]&&await loadYear(y,force))ch=true;
-  S.updated=new Date();$("#lupd").textContent=hms(S.updated);setLive(true);if(ch||force){buildAll();renderAll()}}
+ d.recs=recs.sort((a,b)=>(b.time||0)-(a.time||0));d.files=its.map(f=>f.name);return true}
+async function loadAll(force,live){
+ try{let ch=await loadEmp(force);for(const y of Object.keys(S.Y))if(CFG.years[y]&&await loadYear(y,force,live))ch=true;
+  S.updated=new Date();const st=YD(Y()).snapT;$("#lupd").textContent=DAILY()&&st?ymdhm(st)+" 기준":hms(S.updated);setLive(true);if(ch||force){buildAll();renderAll()}}
  catch(e){console.error(e);setLive(false,e.name==="NotAllowedError"?"권한 필요 — 데이터 연결에서 다시 연결":"읽기 오류: "+e.message)}}
 const liveOK=()=>FS&&YD(Y()).src.some(s=>s.getFile);
-function setLive(ok,msg){$("#ldot").className="dot"+(ok&&liveOK()?"":" off");$("#ltxt").textContent=ok?(liveOK()?"실시간 연결 (30초마다 확인)":YD(Y()).src.length?"수동 불러오기 — 새 파일은 다시 선택":"응답 파일 연결 안 됨"):msg}
+function setLive(ok,msg){$("#ldot").className="dot"+(ok&&liveOK()?"":" off");$("#ltxt").textContent=ok?(liveOK()?(DAILY()?`매일 ${SY().time} 업데이트`:"실시간 연결 (30초마다 확인)"):YD(Y()).src.length?"수동 불러오기 — 새 파일은 다시 선택":"응답 파일 연결 안 됨"):msg}
 function stepOk(sel,txt){const el=$(sel);el.className="st ok";el.textContent="✓ "+txt}
 function stepNo(sel,txt){const el=$(sel);el.className="st no";el.textContent=txt}
-setInterval(()=>{if(Object.values(S.Y).some(d=>d.src.some(s=>s.getFile)||d.doc.some(s=>s.getFile||s.kind==="directory"))||S.empSrc?.getFile)loadAll(false)},30000);
+setInterval(()=>{if(!started)return;const linked=Object.values(S.Y).some(d=>d.src.some(s=>s.getFile)||d.doc.some(s=>s.getFile||s.kind==="directory"))||S.empSrc?.getFile;if(!linked)return;
+ if(!DAILY()){loadAll(false,true);return}
+ // 매일 모드: 정해진 시각이 지났는데 아직 그 시각 이후에 읽지 않았으면 그때 한 번 읽음 (PC가 꺼져 있었으면 켜진 뒤 바로)
+ const slot=+lastSlot();if(Object.values(S.Y).some(d=>d.src.length&&(!d.snapT||+d.snapT<slot)))loadAll(false,true)},30000);
+function renderSync(){$("#sync-mode").value=SY().mode;$("#sync-time").value=SY().time;$("#sync-time").disabled=!DAILY();
+ const st=YD(Y()).snapT;$("#sync-info").textContent=DAILY()?`${st?ymdhm(st)+" 에 읽은 내용으로 표시 중 · ":""}다음 업데이트 ${ymdhm(nextSlot())} (그 시각에 페이지가 닫혀 있으면 다음에 열 때 바로 반영) · '지금 새로고침'을 누르면 즉시 반영`:"응답 파일이 바뀌면 30초 안에 반영합니다"}
+$("#sync-mode").onchange=e=>{SY().mode=e.target.value;saveCfg();renderSync();loadAll(true,true);toast(DAILY()?`매일 ${SY().time}에 업데이트합니다`:"실시간으로 반영합니다")};
+$("#sync-time").onchange=e=>{if(!e.target.value)return;SY().time=e.target.value;saveCfg();renderSync();setLive(true);toast(`매일 ${SY().time}에 업데이트합니다`)};
 
 const XT=[{description:"Excel",accept:{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":[".xlsx"],"application/vnd.ms-excel":[".xls"],"text/csv":[".csv"]}}];
-async function setResp(y,src){YD(y).src=src;YD(y).sig="";if(FS&&src[0]?.getFile)await idb.set("resp:"+y,src);await loadAll(true);go(S.view==="connect"&&src.length?"dash":S.view)}
+async function setResp(y,src){YD(y).src=src;YD(y).sig="";if(FS&&src[0]?.getFile)await idb.set("resp:"+y,src);await loadAll(true,true);go(S.view==="connect"&&src.length?"dash":S.view)}
 $("#b-resp").onclick=async()=>{if(FS){try{await setResp(Y(),await showOpenFilePicker({multiple:true,types:XT}))}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-resp").click()};
-$("#b-resp-x").onclick=async()=>{const d=YD(Y());d.src=[];d.recs=[];d.noms=[];d.sig="";await idb.set("resp:"+Y(),null);buildAll();renderAll()};
+$("#b-resp-x").onclick=async()=>{const d=YD(Y());d.src=[];d.recs=[];d.noms=[];d.sig="";d.snapT=null;await idb.set("resp:"+Y(),null);await idb.set("snap:"+Y(),null);buildAll();renderAll()};
 $("#b-emp").onclick=async()=>{if(FS){try{const[h]=await showOpenFilePicker({types:XT});S.empSrc=h;S.empSig="";await idb.set("emp",h);await loadAll(true)}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-emp").click()};
 $("#b-ph").onclick=async()=>{if(window.showDirectoryPicker){try{const d=await showDirectoryPicker();S.phDir=d;await idb.set("ph",d);const n=await loadPhotos(await readDir(d));stepOk("#s-ph",`${d.name} · 사진 ${n}장`);renderAll()}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-ph").click()};
 const DT=[{description:"Word 추천서",accept:{"application/vnd.openxmlformats-officedocument.wordprocessingml.document":[".docx"]}}];
@@ -560,7 +579,7 @@ $("#fi-doc").onchange=e=>{setDoc(Y(),[...e.target.files]);e.target.value=""};
 $("#fi-resp").onchange=e=>setResp(Y(),[...e.target.files]);
 $("#fi-emp").onchange=async e=>{S.empSrc=e.target.files[0];S.empSig="";await loadAll(true)};
 $("#fi-ph").onchange=async e=>{const n=await loadPhotos([...e.target.files]);stepOk("#s-ph",`사진 ${n}장`);renderAll()};
-$("#refresh").onclick=async()=>{if(S.phDir){try{const n=await loadPhotos(await readDir(S.phDir));stepOk("#s-ph",`${S.phDir.name} · 사진 ${n}장`)}catch{}}loadAll(true)};
+$("#refresh").onclick=async()=>{if(S.phDir){try{const n=await loadPhotos(await readDir(S.phDir));stepOk("#s-ph",`${S.phDir.name} · 사진 ${n}장`)}catch{}}loadAll(true,true)};
 
 async function restore(){
  if(!FS){$("#fsnote").textContent="이 브라우저는 파일 자동 갱신을 지원하지 않습니다. 실시간 반영은 크롬 또는 엣지에서 열어 주세요.";return}
@@ -593,13 +612,13 @@ function addYear(){const last=yearsSorted()[0];const sug=String((+last||new Date
 $("#b-year-add2").onclick=addYear;
 $("#b-year-del").onclick=async()=>{const y=Y();if(Object.keys(CFG.years).length<2){alert("연도가 하나뿐이라 삭제할 수 없습니다");return}
  if(!confirm(`${y}년 설정과 이 브라우저에 저장된 ${y}년 검토 상태·메모를 삭제합니다.\n엑셀 원본 파일은 지워지지 않습니다. 계속할까요?`))return;
- delete CFG.years[y];delete S.Y[y];localStorage.removeItem("award.ov."+y);localStorage.removeItem("award.rv."+y);await idb.set("resp:"+y,null);await idb.set("doc:"+y,null);CFG.cur=yearsSorted()[0];saveCfg();S.aw="";renderAll();go("settings")};
+ delete CFG.years[y];delete S.Y[y];localStorage.removeItem("award.ov."+y);localStorage.removeItem("award.rv."+y);await idb.set("resp:"+y,null);await idb.set("doc:"+y,null);await idb.set("snap:"+y,null);CFG.cur=yearsSorted()[0];saveCfg();S.aw="";renderAll();go("settings")};
 function addAward(name){const a=YC().awards;const id="a"+Date.now().toString(36);a.push({id,name:name||"새 포상",color:PAL[a.length%PAL.length],leader:false,kw:name?name.replace(/상$/,""):"",memo:""});saveCfg();buildAll();renderAll();
  setTimeout(()=>{const i=$(`#aw-rows tr[data-id="${id}"] input[data-f=name]`);if(i){i.focus();i.select()}},0)}
 $("#b-aw-add").onclick=()=>addAward();
 
 /* ================= 렌더 ================= */
-function renderAll(){renderNav();renderView()}
+function renderAll(){renderNav();renderView();renderSync()}
 function renderNav(){
  const y=Y();$$(".yy").forEach(e=>e.textContent=y);
  $("#title").textContent=`${y}년 포상 추천 현황`;document.title=`${y}년 포상 추천 현황`;
