@@ -1033,7 +1033,7 @@ async function loadBundle(dk){const r=await fetch("data.enc?"+Date.now(),{cache:
  stepOk("#s-bundle",`${ymdhm(S.bundleT)} 기준 · 응답 ${resp.map(f=>f.name).join(", ")||"없음"} · 명부 ${emps[0]?.name||"없음"} · 추천서 ${docs.length}개${photos.length?` · 사진 ${photos.length}장`:""}${B.edits?" · 수정 내용 포함":""}`);return true}
 async function startData(id,dk){const u=AUTH_USERS.find(x=>x.id===id);
  if(!dk){stepNo("#s-bundle",u&&!u.wk?"이 계정에는 데이터 열쇠가 없습니다. 관리 PC에서 set-password.ps1로 비밀번호를 다시 등록해 주세요.":"로그인을 다시 하면 열립니다.");restore();return}
- try{const ok=await loadBundle(b64d(dk));if(ok){go(YD(Y()).recs.length?"dash":"connect");return}stepNo("#s-bundle","아직 올린 데이터가 없습니다. 관리 PC에서 publish-data.ps1을 실행해 주세요.")}
+ try{const ok=await loadBundle(b64d(dk));if(ok){if(!S.photos.size){try{const pd=await idb.get("ph");if(pd&&await pd.queryPermission({mode:"read"})==="granted"){S.phDir=pd;const n=await loadPhotos(await readDir(pd));stepOk("#s-ph",`${pd.name} · 사진 ${n}장`);renderAll()}}catch{}}go(YD(Y()).recs.length?"dash":"connect");return}stepNo("#s-bundle","아직 올린 데이터가 없습니다. 관리 PC에서 publish-data.ps1을 실행해 주세요.")}
  catch(e){console.error(e);stepNo("#s-bundle","열지 못했습니다: "+e.message)}
  restore()}
 $("#b-edits").onclick=()=>{const keys={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^award\.(cfg|ov\.\d{4}|rv\.\d{4}|man\.\d{4}|tr)$/.test(k))keys[k]=LS.get(k,null)}

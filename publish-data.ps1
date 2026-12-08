@@ -20,8 +20,9 @@ try {
   if (-not (Test-Path $DataDir)) { throw "데이터 폴더가 없습니다: $DataDir" }
   Get-ChildItem -LiteralPath $DataDir -File | Where-Object { $_.Name -notlike '~$*' -and $_.Extension -match '^\.(xlsx|xls|csv|docx)$' } | ForEach-Object { $files[$_.Name] = @{ f = $_; kind = '' } }
   foreach ($p in $Extra) { if ($p -and (Test-Path -LiteralPath $p)) { $fi = Get-Item -LiteralPath $p; $files[$fi.Name] = @{ f = $fi; kind = '' } } }
-  $ph = Join-Path $DataDir '사진'
-  if (Test-Path $ph) { Get-ChildItem -LiteralPath $ph -File | Where-Object { $_.Extension -match '^\.(jpe?g|png|gif|webp|bmp)$' } | ForEach-Object { $files['사진/' + $_.Name] = @{ f = $_; kind = 'photo' } } }
+  # 사진: 데이터 폴더 안 하위 폴더(예: 직원사진, 사진)의 이미지 전부
+  Get-ChildItem -LiteralPath $DataDir -Directory | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Recurse } |
+    Where-Object { $_.Extension -match '^\.(jpe?g|png|gif|webp|bmp)$' } | ForEach-Object { $files['사진/' + $_.Name] = @{ f = $_; kind = 'photo' } }
   if (-not $files.Count) { throw "올릴 파일이 없습니다: $DataDir" }
 
   # 화면에서 고친 내용(대시보드 '수정 내용 내보내기' 파일) 중 가장 최근 것
