@@ -112,6 +112,11 @@ td select,td input{border:1px solid var(--line);padding:3px 6px;background:var(-
 .sync{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;border-top:1px dashed var(--line);padding-top:8px;font-size:13px}.sync select,.sync input{border:1px solid var(--line);padding:5px 7px;background:var(--card)}.sync .note{flex-basis:100%}
 .olist th.fm{width:92px}.fmb{padding:4px 10px;min-height:0;font-size:13px}
 #dlg.fd{width:min(860px,96vw)}
+.fixb{margin-left:6px;padding:2px 8px;font-size:11.5px;vertical-align:1px}.fixb.need{background:#fff4e5;border-color:#f5c78a;color:#9a5b00}
+.fxl{max-height:52vh;overflow:auto;border:1px solid var(--line,#e3e7ef);border-radius:8px;margin-top:8px}
+.fxr{display:flex;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid var(--line,#eef1f6)}.fxr:last-child{border-bottom:0}.fxr:hover{background:#f5f8ff}
+.fxr .ph.s{flex:none}.fxr .i{flex:1;min-width:0}.fxr .i b{font-size:14px}.fxr .i div{font-size:12px;color:var(--mut)}.fxr .sc{font-size:11px;color:var(--mut);white-space:nowrap}
+.fxw{background:#f6f8fc;border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.7}
 .sheet{background:#fff;color:#111;padding:26px 30px 20px;font-size:13px;line-height:1.5}
 .sheet .sh{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid var(--navy);padding-bottom:8px;margin-bottom:12px}
 .sheet .sh h2{font-size:22px;margin:0;color:var(--navy)}.sheet .sh small{color:#555;font-size:12px;text-align:right}
@@ -725,7 +730,7 @@ function renderOrg(){
   return`<div class="divh"><h2>${esc(dv.name)}</h2><span>${cnt}명 · 추천 ${dv.teams.reduce((s,t)=>s+t.noms.reduce((a,n)=>a+n.recs.length,0),0)}건</span></div>`+dv.teams.map(t=>`
   <div class="teamh">${esc(t.name)}<span>${t.noms.length}명</span></div>
   <div class="tw" style="max-height:none"><table class="olist"><thead><tr><th></th><th>성명</th><th>파트</th><th>입사일 · 근속</th>${aws.map(a=>`<th class="c" style="color:${a.color}">${esc(awShort(a))}</th>`).join("")}<th class="c" style="width:56px">계</th><th class="f">확인 사항</th>${withCase?"<th>사례 요약</th>":""}<th class="fm">추천서</th></tr></thead><tbody>
-  ${t.noms.map(n=>{const e=n.emp;return`<tr data-k="${esc(n.k)}" data-y="${Yd.y}"><td style="width:52px">${phHTML(n,"s")}</td><td><span class="nm">${esc(n.name)}</span><small style="color:var(--mut)"> ${esc(e?[e.grade,e.pos].filter(Boolean).join(" · "):"")}</small>${e?`<div class="meta">${esc(e.id)}</div>`:""}</td>
+  ${t.noms.map(n=>{const e=n.emp;return`<tr data-k="${esc(n.k)}" data-y="${Yd.y}"><td style="width:52px">${phHTML(n,"s")}</td><td><span class="nm">${esc(n.name)}</span><small style="color:var(--mut)"> ${esc(e?[e.grade,e.pos].filter(Boolean).join(" · "):"")}</small><button class="btn sec fixb${e?"":" need"}" type="button" data-fix="${esc(n.k)}" data-y="${Yd.y}" title="이름·소속 오타를 고쳐 명부의 직원과 연결">${e?"수정":"명부 연결"}</button>${e?`<div class="meta">${esc(e.id)}${n.recs.some(r=>r.how==="수동")?" · 수동 연결":""}</div>`:""}</td>
    <td>${esc(e?e.part:"")}</td><td style="white-space:nowrap">${e&&e.hire?`${ymd(e.hire)}<div class="meta">${tenure(e.hire,Yd.y)}</div>`:""}</td>
    ${aws.map(a=>`<td class="c">${n.cnt[a.id]||""}</td>`).join("")}<td class="c"><b>${n.recs.length}</b></td><td>${flagsHTML(n.flags)}</td>${withCase?`<td class="txt">${esc(clip(n.recs[0].what||n.recs[0].res,90))}</td>`:""}<td><button class="btn sec fmb" type="button" data-form="${esc(n.k)}" data-y="${Yd.y}">추천서</button></td></tr>`}).join("")}
   </tbody></table></div>`).join("")}).join(""):`<div class="empty">조건에 맞는 후보자가 없습니다</div>`)}).join("")}
@@ -762,7 +767,32 @@ document.addEventListener("change",e=>{const t=e.target;
  if(t.dataset.st||t.dataset.memo){const y=t.dataset.y,rv=RV(y),k=t.dataset.st||t.dataset.memo;rv[k]={...(rv[k]||{}),[t.dataset.st?"st":"memo"]:t.value};LS.set("award.rv."+y,rv)}
  if(t.dataset.mk){const id=t.value.split("|").pop().trim();if(S.byId.has(id)){const ov=OV(Y());ov[t.dataset.mk]=id;LS.set("award.ov."+Y(),ov);buildYear(Y());renderAll()}else if(t.value)alert("목록에서 직원을 골라 주세요")}});
 document.addEventListener("input",e=>{if(e.target.matches(".q,.fdiv,#sort,.showRec,#o-year,#o-team,#o-case"))renderView()});
-document.addEventListener("click",e=>{const fb=e.target.closest("[data-form]");if(fb){e.preventDefault();e.stopPropagation();openForm(fb.dataset.y,fb.dataset.form);return}
+/* 본부·팀별 리스트: 이름·소속 오타를 HR이 직접 고쳐 명부 직원과 연결 */
+function lev(a,b){if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=[...Array(n+1).keys()];
+ for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+function fixScore(e,nm,dept){const a=normName(nm),b=normName(e.name);let s=0;
+ if(a&&b){if(a===b)s+=100;else{const d=lev(a,b);s+=Math.max(0,60-d*25)+(b.includes(a)||a.includes(b)?20:0)}}
+ const tk=tokens(dept);s+=tk.filter(t=>e.org.includes(t)||e.org.includes(t.replace(/(팀|파트|본부|반)$/,""))).length*15;
+ if(/퇴직|퇴사|resign/i.test(e.stat))s-=30;return s}
+function openFix(y,k){const n=YD(y).noms.find(x=>x.k===k);if(!n)return;const d=$("#dlg");d.classList.remove("fd");
+ if(!S.emps.length){alert("직원 명부가 아직 연결되지 않았습니다. 데이터 연결 ② 직원 명부를 먼저 연결해 주세요.");return}
+ const names=[...new Set(n.recs.map(r=>r.name).filter(Boolean))],depts=[...new Set(n.recs.map(r=>r.dept).filter(Boolean))],ov=OV(y),manual=n.recs.some(r=>ov[r.key]&&ov[r.key]!=="__none");
+ d.innerHTML=`<h2 style="margin:0 0 10px">명부 연결 · 오타 수정</h2>
+ <div class="fxw">추천서에 적힌 이름: <b>${esc(names.join(", ")||"-")}</b><br>추천서에 적힌 소속: <b>${esc(depts.join(", ")||"-")}</b><br>지금 연결: ${n.emp?`<b>${esc(n.emp.name)}</b> · ${esc(n.emp.org)} · ${esc(n.emp.id)} (${manual?"수동":"자동"})`:"<b style='color:#b45309'>명부에서 찾지 못함</b>"} · 추천 ${n.recs.length}건</div>
+ <div class="row" style="margin-top:12px;gap:8px"><input id="fx-name" value="${esc(names[0]||"")}" placeholder="올바른 성명" style="flex:1;min-width:120px" aria-label="성명"><input id="fx-dept" value="${esc(depts[0]||"")}" placeholder="올바른 팀·파트 (선택)" style="flex:1.4;min-width:140px" aria-label="소속"></div>
+ <div class="note" style="margin:6px 0 0;font-size:12.5px">성명·팀명을 바르게 고쳐 쓰면 비슷한 직원이 위에 나옵니다. 사번으로도 찾을 수 있습니다. 고른 직원의 사진·입사일·소속이 붙고, 이 사람의 추천 ${n.recs.length}건이 모두 그 직원으로 집계됩니다.</div>
+ <div class="fxl" id="fx-list"></div>
+ <div class="fbar" style="margin-top:12px">${manual?`<button class="btn sec" type="button" id="fx-auto">자동 매칭으로 되돌리기</button>`:""}<button class="btn sec" type="button" onclick="this.closest('dialog').close()">닫기</button></div>`;
+ const draw=()=>{const nm=$("#fx-name").value.trim(),dp=$("#fx-dept").value.trim(),q=nm.replace(/\s+/g,"");
+  const list=S.emps.map(e=>({e,s:fixScore(e,nm,dp)+(q&&(e.id===q||String(e.id).includes(q))?200:0)})).filter(x=>x.s>0||!nm).sort((a,b)=>b.s-a.s||a.e.name.localeCompare(b.e.name,"ko")).slice(0,15);
+  $("#fx-list").innerHTML=list.length?list.map(({e})=>`<div class="fxr">${phHTML({emp:e,name:e.name},"s")}<div class="i"><b>${esc(e.name)}</b> <small style="color:var(--mut)">${esc([e.grade,e.pos].filter(Boolean).join(" · "))}</small><div>${esc(e.org)} · ${esc(e.id)}${e.hire?" · 입사 "+ymd(e.hire):""}${e.stat?" · "+esc(e.stat):""}</div></div>${n.emp&&n.emp.id===e.id?`<span class="sc">현재 연결</span>`:`<button class="btn" type="button" data-fxid="${esc(e.id)}">이 직원으로 연결</button>`}</div>`).join(""):`<div class="fxr">비슷한 직원이 없습니다. 성명이나 사번을 다시 입력해 보세요.</div>`};
+ $("#fx-name").oninput=draw;$("#fx-dept").oninput=draw;draw();
+ $("#fx-list").onclick=ev=>{const b=ev.target.closest("[data-fxid]");if(!b)return;const id=b.dataset.fxid,o=OV(y);for(const r of n.recs)o[r.key]=id;LS.set("award.ov."+y,o);
+  buildYear(y);renderAll();d.close();const e=S.byId.get(id);toast(`${n.name} → ${e.name} (${e.orgShort})로 연결했습니다`)};
+ if(manual)$("#fx-auto").onclick=()=>{const o=OV(y);for(const r of n.recs)delete o[r.key];LS.set("award.ov."+y,o);buildYear(y);renderAll();d.close();toast("자동 매칭으로 되돌렸습니다")};
+ d.showModal();$("#fx-name").focus()}
+document.addEventListener("click",e=>{const fx=e.target.closest("[data-fix]");if(fx){e.preventDefault();e.stopPropagation();openFix(fx.dataset.y,fx.dataset.fix);return}
+ const fb=e.target.closest("[data-form]");if(fb){e.preventDefault();e.stopPropagation();openForm(fb.dataset.y,fb.dataset.form);return}
  const n=e.target.closest("[data-none]");if(n){const ov=OV(Y()),k=n.dataset.none;if(ov[k]==="__none")delete ov[k];else ov[k]="__none";LS.set("award.ov."+Y(),ov);buildYear(Y());renderAll();return}
  const c=e.target.closest("[data-k]");if(c&&!e.target.closest("dialog")){e.preventDefault();$("#dlg").classList.remove("fd");openNom(c.dataset.y||Y(),c.dataset.k)}
  const x=e.target.closest("[data-xlsx]");if(x)exportXlsx()});
