@@ -1,4 +1,4 @@
-# 공용 암호화 함수 (set-password.ps1, publish-data.ps1 에서 불러 씀)
+﻿# 공용 암호화 함수 (set-password.ps1, publish-data.ps1 에서 불러 씀)
 # - 데이터 열쇠(.datakey): 무작위 64바이트(암호화 32 + 무결성 32). 이 PC·이 Windows 계정에서만 풀리게(DPAPI) 저장, GitHub에는 올리지 않음
 # - 데이터: AES-256-CBC + HMAC-SHA256 (브라우저 WebCrypto 로 풀 수 있는 형식)
 Add-Type -AssemblyName System.Security

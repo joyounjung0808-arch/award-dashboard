@@ -222,6 +222,13 @@ body.locked #login{display:grid}
  <section id="v-connect" class="hidden">
   <div class="panel">
    <h2>데이터 연결</h2>
+   <div class="step" style="margin-bottom:14px;background:#f6f9ff">
+    <h3>☁ GitHub 암호화 데이터 <span style="color:var(--mut)">자동</span></h3>
+    <p>관리 PC에서 <b>publish-data.ps1</b>로 올린 암호화 데이터를 로그인할 때 자동으로 풀어 보여 줍니다. 어느 PC·브라우저에서든 파일 연결 없이 볼 수 있습니다. 아래에서 PC 파일을 직접 연결하면 그쪽이 우선합니다.</p>
+    <div class="st no" id="s-bundle">확인 중…</div>
+    <p style="margin:10px 0 4px">명부 연결·본부 지정·검토 상태·번역 등 <b>화면에서 고친 내용</b>도 다른 PC에서 보이게 하려면, 내보낸 파일을 데이터 폴더(D:\project\HR\포상)나 다운로드 폴더에 두고 publish-data.ps1을 실행하세요.</p>
+    <div class="row"><button class="btn sec" id="b-edits" type="button">수정 내용 내보내기</button></div>
+   </div>
    <div class="step" style="border:2px solid var(--blue,#1a44e0);margin-bottom:14px">
     <h3>⚡ 포상 폴더 한 번에 연결 <span style="color:var(--blue,#1a44e0)">추천</span></h3>
     <p>응답 엑셀·직원 명부·수기 추천서(.docx)를 한 폴더(예: D:\project\HR\포상)에 넣어 두고 그 폴더만 고르면 ①②④가 자동으로 연결됩니다. 크롬이 "파일 보기 허용?"을 물으면 <b>보기</b>를 누르세요.</p>
@@ -369,7 +376,7 @@ let CFG=LS.get("award.cfg",null);
 if(!CFG){CFG={cur:"2026",years:{"2026":{start:"2026-11-25",dead:"2026-12-11T18:00",base:"2026-12-31",awards:DEFAULT_AWARDS}}};
  // 이전 버전(2026 전용) 저장값 옮기기
  const o=localStorage.getItem("award26.ov"),r=localStorage.getItem("award26.rv");if(o)localStorage.setItem("award.ov.2026",o);if(r)localStorage.setItem("award.rv.2026",r)}
-const saveCfg=()=>LS.set("award.cfg",CFG);
+const saveCfg=()=>{LS.set("award.cfg",CFG);LS.set("award.cfgT",Date.now())};
 const Y=()=>CFG.cur, YC=()=>CFG.years[CFG.cur];
 const yearsSorted=()=>Object.keys(CFG.years).sort((a,b)=>b-a);
 
@@ -579,7 +586,7 @@ const nextSlot=()=>{const t=lastSlot();t.setDate(t.getDate()+1);return t};
 async function respItems(y,live){const d=YD(y),key=d.src.map(s=>s.name).join("|");
  if(DAILY()&&!live){const sn=await idb.get("snap:"+y);if(sn&&sn.key===key&&sn.t>=+lastSlot()){d.snapT=new Date(sn.t);return sn.items}}
  const fs=await Promise.all(d.src.map(fileOf));const items=await Promise.all(fs.map(async f=>({name:f.name,sig:f.name+f.size+f.lastModified,buf:await f.arrayBuffer()})));
- d.snapT=new Date();if(DAILY()&&items.length)await idb.set("snap:"+y,{t:+d.snapT,key,items});return items}
+ d.snapT=new Date();if(DAILY()&&items.length&&!S.bundleT)await idb.set("snap:"+y,{t:+d.snapT,key,items});return items}
 async function docFiles(list){const out=[];for(const s of list){if(s.kind==="directory"){for(const f of await readDir(s))if(/\.docx$/i.test(f.name)&&!f.name.startsWith("~$"))out.push(f)}else out.push(await fileOf(s))}return out}
 async function loadYear(y,force,live){const d=YD(y);if(!d.src.length&&!d.doc.length)return false;const its=await respItems(y,live),ds=await docFiles(d.doc);const sig=its.map(i=>i.sig).join("|")+"||"+sigOf(ds);if(!force&&sig===d.sig)return false;d.sig=sig;
  let recs=[];for(const f of its)recs=recs.concat(parseResp(y,sheetRows(XLSX.read(f.buf,{type:"array",cellDates:true})),f.name));
@@ -588,10 +595,11 @@ async function loadYear(y,force,live){const d=YD(y);if(!d.src.length&&!d.doc.len
  d.recs=recs.sort((a,b)=>(b.time||0)-(a.time||0));d.files=its.map(f=>f.name);return true}
 async function loadAll(force,live){
  try{let ch=await loadEmp(force);for(const y of Object.keys(S.Y))if(CFG.years[y]&&await loadYear(y,force,live))ch=true;
-  S.updated=new Date();const st=YD(Y()).snapT;$("#lupd").textContent=DAILY()&&st?ymdhm(st)+" 기준":hms(S.updated);setLive(true);if(ch||force){buildAll();renderAll()}if(TR.on)trRun()}
+  S.updated=new Date();const st=YD(Y()).snapT;$("#lupd").textContent=S.bundleT?ymdhm(S.bundleT)+" 기준":DAILY()&&st?ymdhm(st)+" 기준":hms(S.updated);setLive(true);if(ch||force){buildAll();renderAll()}if(TR.on)trRun()}
  catch(e){console.error(e);setLive(false,e.name==="NotAllowedError"?"권한 필요 — 데이터 연결에서 다시 연결":"읽기 오류: "+e.message)}}
 const liveOK=()=>FS&&YD(Y()).src.some(s=>s.getFile);
-function setLive(ok,msg){$("#ldot").className="dot"+(ok&&liveOK()?"":" off");$("#ltxt").textContent=ok?(liveOK()?(DAILY()?`매일 ${SY().time} 업데이트`:"실시간 연결 (30초마다 확인)"):YD(Y()).src.length?"수동 불러오기 — 새 파일은 다시 선택":"응답 파일 연결 안 됨"):msg}
+function setLive(ok,msg){if(ok&&S.bundleT&&!liveOK()){$("#ldot").className="dot";$("#ltxt").textContent="GitHub 데이터 (매일 갱신)";return}
+ $("#ldot").className="dot"+(ok&&liveOK()?"":" off");$("#ltxt").textContent=ok?(liveOK()?(DAILY()?`매일 ${SY().time} 업데이트`:"실시간 연결 (30초마다 확인)"):YD(Y()).src.length?"수동 불러오기 — 새 파일은 다시 선택":"응답 파일 연결 안 됨"):msg}
 function stepOk(sel,txt){const el=$(sel);el.className="st ok";el.textContent="✓ "+txt}
 function stepNo(sel,txt){const el=$(sel);el.className="st no";el.textContent=txt}
 setInterval(()=>{if(!started)return;const linked=Object.values(S.Y).some(d=>d.src.some(s=>s.getFile)||d.doc.some(s=>s.getFile||s.kind==="directory"))||S.empSrc?.getFile;if(!linked)return;
@@ -604,7 +612,7 @@ $("#sync-mode").onchange=e=>{SY().mode=e.target.value;saveCfg();renderSync();loa
 $("#sync-time").onchange=e=>{if(!e.target.value)return;SY().time=e.target.value;saveCfg();renderSync();setLive(true);toast(`매일 ${SY().time}에 업데이트합니다`)};
 
 const XT=[{description:"Excel",accept:{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":[".xlsx"],"application/vnd.ms-excel":[".xls"],"text/csv":[".csv"]}}];
-async function setResp(y,src){YD(y).src=src;YD(y).sig="";if(FS&&src[0]?.getFile)await idb.set("resp:"+y,src);await loadAll(true,true);go(S.view==="connect"&&src.length?"dash":S.view)}
+async function setResp(y,src){S.bundleT=null;YD(y).src=src;YD(y).sig="";if(FS&&src[0]?.getFile)await idb.set("resp:"+y,src);await loadAll(true,true);go(S.view==="connect"&&src.length?"dash":S.view)}
 $("#b-resp").onclick=async()=>{if(FS){try{await setResp(Y(),await showOpenFilePicker({multiple:true,types:XT}))}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-resp").click()};
 $("#b-resp-x").onclick=async()=>{const d=YD(Y());d.src=[];d.recs=[];d.noms=[];d.sig="";d.snapT=null;await idb.set("resp:"+Y(),null);await idb.set("snap:"+Y(),null);buildAll();renderAll()};
 $("#b-emp").onclick=async()=>{if(FS){try{const[h]=await showOpenFilePicker({types:XT});S.empSrc=h;S.empSig="";await idb.set("emp",h);await loadAll(true)}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-emp").click()};
@@ -991,7 +999,47 @@ async function pbkdf2(pw,saltHex,iter){const salt=new Uint8Array(saltHex.match(/
 const AUTH_USERS=(window.AUTH&&AUTH.users)||[];
 function session(){try{const s=JSON.parse(sessionStorage.getItem("award.auth"));if(s&&AUTH_USERS.some(u=>u.id===s.id)&&Date.now()-s.t<12*3600e3)return s}catch{}return null}
 let started=false;
-function unlock(id){document.body.classList.remove("locked");$("#b-logout").textContent=`로그아웃 (${id})`;if(!started){started=true;renderAll();go("connect");restore()}}
+function unlock(id,dk){document.body.classList.remove("locked");$("#b-logout").textContent=`로그아웃 (${id})`;if(!started){started=true;renderAll();go("connect");startData(id,dk)}}
+/* ===== GitHub 암호화 데이터(data.enc) =====
+   형식: "AWD1" | iv(16) | AES-256-CBC 암호문 | HMAC-SHA256(32). 데이터 열쇠(64바이트)는 계정마다 비밀번호로 잠가 auth.js 의 wk 에 저장 */
+const b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const b64e=u=>{let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)};
+const hexd=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16)));
+async function openBox(box,key,prefix){const iv=box.slice(0,16),ct=box.slice(16,box.length-32),mac=box.slice(box.length-32);
+ const data=new Uint8Array(prefix.length+16+ct.length);data.set(prefix);data.set(iv,prefix.length);data.set(ct,prefix.length+16);
+ const mk=await crypto.subtle.importKey("raw",key.slice(32,64),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+ if(!await crypto.subtle.verify("HMAC",mk,mac,data))throw new Error("열쇠가 맞지 않거나 파일이 손상되었습니다");
+ const ek=await crypto.subtle.importKey("raw",key.slice(0,32),"AES-CBC",false,["decrypt"]);
+ return new Uint8Array(await crypto.subtle.decrypt({name:"AES-CBC",iv},ek,ct))}
+async function unwrapKey(pw,u){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]);
+ const kek=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:hexd(u.ks),iterations:u.iter},k,512));
+ return openBox(b64d(u.wk),kek,new Uint8Array(0))}
+function applyEdits(E){const ks=E&&E.keys;if(!ks)return;
+ for(const[k,v]of Object.entries(ks)){if(k==="award.cfg"){if(!localStorage.getItem("award.cfg")||(E.cfgT||0)>LS.get("award.cfgT",0)){const cur=CFG.cur;CFG=v;if(CFG.years&&CFG.years[cur])CFG.cur=cur;LS.set("award.cfg",CFG);LS.set("award.cfgT",E.cfgT||0)}}
+  else if(/^award\.(ov|rv|man)\.\d{4}$|^award\.tr$/.test(k)&&v&&typeof v==="object")LS.set(k,{...v,...LS.get(k,{})})}
+ TR.cache=LS.get("award.tr",{})}
+async function loadBundle(dk){const r=await fetch("data.enc?"+Date.now(),{cache:"no-store"});if(r.status===404)return null;if(!r.ok)throw new Error("내려받기 실패 "+r.status);
+ const buf=new Uint8Array(await r.arrayBuffer()),magic=buf.slice(0,4);if(new TextDecoder().decode(magic)!=="AWD1")throw new Error("데이터 형식이 다릅니다");
+ const zip=await openBox(buf.slice(4),dk,magic);
+ const B=JSON.parse(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+ if(B.edits){try{applyEdits(JSON.parse(B.edits))}catch(e){console.warn("수정 내용 적용 실패",e)}}
+ const y=B.year&&CFG.years[B.year]?B.year:Y(),resp=[],emps=[],docs=[],photos=[];
+ for(const f of B.files){const file=new File([b64d(f.b64)],f.name,{lastModified:f.lm});
+  if(f.kind==="photo")photos.push(file);else if(/\.docx$/i.test(f.name))docs.push(file);else if(/\.(xlsx|xls|csv)$/i.test(f.name)){try{((await classifyXlsx(file))==="emp"?emps:resp).push(file)}catch(e){console.warn(f.name,e)}}}
+ S.bundleT=new Date(B.t);if(emps.length){emps.sort((a,b)=>b.name.localeCompare(a.name));S.empSrc=emps[0];S.empSig=""}
+ const d=YD(y);d.src=resp;d.doc=docs;d.sig="";if(photos.length){const n=await loadPhotos(photos);stepOk("#s-ph",`GitHub 데이터 · 사진 ${n}장`)}
+ await loadAll(true,true);
+ stepOk("#s-bundle",`${ymdhm(S.bundleT)} 기준 · 응답 ${resp.map(f=>f.name).join(", ")||"없음"} · 명부 ${emps[0]?.name||"없음"} · 추천서 ${docs.length}개${photos.length?` · 사진 ${photos.length}장`:""}${B.edits?" · 수정 내용 포함":""}`);return true}
+async function startData(id,dk){const u=AUTH_USERS.find(x=>x.id===id);
+ if(!dk){stepNo("#s-bundle",u&&!u.wk?"이 계정에는 데이터 열쇠가 없습니다. 관리 PC에서 set-password.ps1로 비밀번호를 다시 등록해 주세요.":"로그인을 다시 하면 열립니다.");restore();return}
+ try{const ok=await loadBundle(b64d(dk));if(ok){go(YD(Y()).recs.length?"dash":"connect");return}stepNo("#s-bundle","아직 올린 데이터가 없습니다. 관리 PC에서 publish-data.ps1을 실행해 주세요.")}
+ catch(e){console.error(e);stepNo("#s-bundle","열지 못했습니다: "+e.message)}
+ restore()}
+$("#b-edits").onclick=()=>{const keys={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^award\.(cfg|ov\.\d{4}|rv\.\d{4}|man\.\d{4}|tr)$/.test(k))keys[k]=LS.get(k,null)}
+ const t=new Date(),pad=n=>String(n).padStart(2,"0"),a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({v:1,t:+t,cfgT:LS.get("award.cfgT",0),keys})],{type:"application/json"}));
+ a.download=`대시보드_수정내용_${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+ toast("내보냈습니다. 다운로드 폴더에 두고 publish-data.ps1을 실행하면 함께 올라갑니다")};
 $("#b-logout").onclick=()=>{sessionStorage.removeItem("award.auth");location.reload()};
 let fails=0,lockUntil=0;
 $("#lf").onsubmit=async e=>{e.preventDefault();const err=$("#l-err");
@@ -1001,9 +1049,9 @@ $("#lf").onsubmit=async e=>{e.preventDefault();const err=$("#l-err");
  const id=$("#l-id").value.trim(),pw=$("#l-pw").value;$("#l-btn").disabled=true;err.textContent="확인 중…";
  const u=AUTH_USERS.find(x=>x.id.toLowerCase()===id.toLowerCase());
  const h=await pbkdf2(pw,u?u.salt:"00".repeat(16),u?u.iter:AUTH_USERS[0].iter);$("#l-btn").disabled=false;
- if(u&&h===u.hash){fails=0;err.textContent="";$("#l-pw").value="";sessionStorage.setItem("award.auth",JSON.stringify({id:u.id,t:Date.now()}));unlock(u.id);return}
+ if(u&&h===u.hash){fails=0;err.textContent="";let dk=null;if(u.wk&&u.ks){try{dk=b64e(await unwrapKey(pw,u))}catch(e){console.error(e)}}$("#l-pw").value="";sessionStorage.setItem("award.auth",JSON.stringify({id:u.id,t:Date.now(),dk}));unlock(u.id,dk);return}
  fails++;if(fails>=5){lockUntil=Date.now()+30000;fails=0;err.textContent="5번 틀렸습니다. 30초 후 다시 시도하세요."}else err.textContent="아이디 또는 비밀번호가 맞지 않습니다."; $("#l-pw").select()};
-{const s=session();if(s)unlock(s.id);else setTimeout(()=>$("#l-id").focus(),0)}
+{const s=session();if(s)unlock(s.id,s.dk);else setTimeout(()=>$("#l-id").focus(),0)}
 </script>
 </body>
 </html>

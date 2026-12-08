@@ -5,6 +5,7 @@
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $authFile = Join-Path $here 'auth.js'
+. (Join-Path $here 'crypto-common.ps1')   # 데이터 열쇠를 비밀번호로 잠가(wk) 함께 저장 → 로그인하면 암호화 데이터(data.enc)를 열 수 있음
 $ITER = 150000
 
 function Read-Users {
