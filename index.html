@@ -93,6 +93,7 @@ h3{margin:0}
 .tag{font-size:12px;padding:2px 7px;border:1px solid currentColor;white-space:nowrap;line-height:1.5}
 .flag{font-size:12px;padding:2px 7px;background:var(--amberbg);color:var(--amber);white-space:nowrap;line-height:1.5}
 .flag.red{background:#fdecea;color:var(--red)}
+.nav.mon button.fut{opacity:.55}
 .outbox{margin-top:10px;font-size:13px;border:1px solid #f3c2bd;background:#fff7f6;padding:8px 10px;border-radius:6px}.outbox summary{cursor:pointer;color:var(--red);font-weight:600}
 .outbox.on{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--red)}.outbox.on .btn{margin-left:auto}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chip{font:inherit;font-size:12px;border:1px solid #e3c9c6;background:#fff;border-radius:14px;padding:2px 10px;cursor:pointer}.chip:hover{background:#fdecea}
@@ -196,6 +197,7 @@ body.locked #login{display:grid}
 <aside>
  <div class="logo"><b>포상 추천 현황</b><span>NEX+ HR파트 전용</span></div>
  <div class="sec"><h4>연도</h4><div class="nav" id="nav-year"></div></div>
+ <div class="sec hidden" id="sec-mon"><h4>월 (매월 포상)</h4><div class="nav mon" id="nav-mon"></div></div>
  <div class="sec"><h4>메뉴</h4><div class="nav" id="nav-view">
   <button type="button" data-view="dash">현황 대시보드</button>
   <button type="button" data-view="table">추천 목록<span class="n" id="n-table"></span></button>
@@ -279,10 +281,14 @@ body.locked #login{display:grid}
   <div class="panel">
    <h2><span class="yy"></span>년 운영 설정</h2>
    <div class="form">
-    <label>추천 시작일<input type="date" id="f-start"></label>
-    <label>추천 마감 일시<input type="datetime-local" id="f-dead"></label>
-    <label>추천 제외 기준일 (재직 6개월 계산)<input type="date" id="f-base"></label>
+    <label>추천 주기<select id="f-cycle"><option value="year">연 1회</option><option value="month">매월</option></select></label>
+    <label class="yo">추천 시작일<input type="date" id="f-start"></label>
+    <label class="yo">추천 마감 일시<input type="datetime-local" id="f-dead"></label>
+    <label class="yo">추천 제외 기준일 (재직 6개월 계산)<input type="date" id="f-base"></label>
+    <label class="mo">매월 마감일<select id="f-mday"><option value="0">말일</option></select></label>
+    <label class="mo">마감 시각<input type="time" id="f-mtime"></label>
    </div>
+   <p class="note mo">매월 포상: 마감 시각이 지난 뒤 들어온 추천은 다음 달 추천으로 셉니다. 재직 6개월은 그 달 말일을 기준으로 계산합니다.</p>
    <p class="note">자동 확인 항목: 임원 · 기준일 기준 재직 6개월 미만 · 징계 · 퇴직/휴직 · 리더 대상 포상의 직책 · 중복 의심</p>
   </div>
   <div class="panel">
@@ -382,13 +388,17 @@ if(!CFG){CFG={cur:"2026",years:{"2026":{start:"2026-11-25",dead:"2026-12-11T18:0
  // 이전 버전(2026 전용) 저장값 옮기기
  const o=localStorage.getItem("award26.ov"),r=localStorage.getItem("award26.rv");if(o)localStorage.setItem("award.ov.2026",o);if(r)localStorage.setItem("award.rv.2026",r)}
 const saveCfg=()=>{LS.set("award.cfg",CFG);LS.set("award.cfgT",Date.now())};
+/* 2027년부터는 매월 포상: 연도 설정에 cycle:"month", 매월 마감일(mday, 0=말일)·마감 시각(mtime) */
+function newYearCfg(y){const last=Object.keys(CFG.years).sort((a,b)=>b-a)[0],src=CFG.years[last];const aw=JSON.parse(JSON.stringify(src?src.awards:DEFAULT_AWARDS));
+ return +y>=2027?{cycle:"month",mday:0,mtime:"18:00",start:`${y}-01-01`,dead:`${y}-12-31T18:00`,base:`${y}-12-31`,awards:aw}:{start:`${y}-11-25`,dead:`${y}-12-11T18:00`,base:`${y}-12-31`,awards:aw}}
+{const cy=String(new Date().getFullYear());if(+cy>=2027&&!CFG.years[cy]){CFG.years[cy]=newYearCfg(cy);CFG.cur=cy;saveCfg()}}
 const Y=()=>CFG.cur, YC=()=>CFG.years[CFG.cur];
 const yearsSorted=()=>Object.keys(CFG.years).sort((a,b)=>b-a);
 
 /* ================= 상태 ================= */
 const S={view:"dash",aw:"",emps:[],byId:new Map(),empSrc:null,phDir:null,photos:new Map(),photoFiles:new Map(),phCache:new Map(),updated:null,
  Y:{} /* year -> {src:[],recs:[],noms:[],sig:"",unknown:Set} */};
-const YD=y=>S.Y[y]||(S.Y[y]={src:[],doc:[],recs:[],noms:[],sig:"",unknown:new Map()});
+const YD=y=>S.Y[y]||(S.Y[y]={src:[],doc:[],all:[],recs:[],noms:[],sig:"",unknown:new Map()});
 const EX=y=>LS.get("award.ex."+y,{}),MAN=y=>LS.get("award.man."+y,{}),OV=y=>LS.get("award.ov."+y,{}),RV=y=>LS.get("award.rv."+y,{});
 
 /* ================= IndexedDB (파일 핸들) ================= */
@@ -411,8 +421,17 @@ const p2=n=>String(n).padStart(2,"0");
 const ymd=d=>d?`${d.getFullYear()}.${p2(d.getMonth()+1)}.${p2(d.getDate())}`:"";
 const ymdhm=d=>d?`${ymd(d)} ${p2(d.getHours())}:${p2(d.getMinutes())}`:"";
 const hms=d=>`${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
-const baseOf=y=>toDate((CFG.years[y]||{}).base)||new Date(+y,11,31);
+const baseOf=y=>{const m=MN(y);if(m)return new Date(+m.slice(0,4),+m.slice(5),0);return toDate((CFG.years[y]||{}).base)||new Date(+y,11,31)};
 const cutOf=y=>{const b=baseOf(y);return new Date(b.getFullYear(),b.getMonth()-6,b.getDate()+1)};
+const isM=y=>(CFG.years[y]||{}).cycle==="month";
+const ymOf=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}`;
+const mLabel=ym=>ym?`${+ym.slice(5)}월`:"";
+const prevYm=ym=>{const[a,b]=ym.split("-").map(Number);return ymOf(new Date(a,b-2,1))};
+// ym월 추천 마감: 그 달 마감일(말일 또는 N일) 마감 시각. 마감 뒤 접수는 다음 달 추천으로 셈
+function mDead(y,ym){const[a,b]=ym.split("-").map(Number),c=CFG.years[y]||{},day=+c.mday||0,[h,mi]=(c.mtime||"18:00").split(":").map(Number),last=new Date(a,b,0).getDate();return new Date(a,b-1,day?Math.min(day,last):last,h||0,mi||0,59,999)}
+function monOf(y,t){if(!t)return"";const k=ymOf(t);return t>mDead(y,k)?ymOf(new Date(t.getFullYear(),t.getMonth()+1,1)):k}
+// 선택한 달 ("" = 전체). 연도를 바꾸면 이번 달(없으면 마지막 접수 달)로
+function MN(y){if(!isM(y))return"";if(S.monY!==y){S.monY=y;const d=S.Y[y],ks=[...new Set((d&&d.all||[]).map(r=>monOf(y,r.time)).filter(Boolean))].sort(),now=monOf(y,new Date());S.mon=now.startsWith(y)?now:(ks[ks.length-1]||`${y}-01`)}return S.mon||""}
 function tenure(d,y){if(!d)return"";const B=baseOf(y||Y());let m=(B.getFullYear()-d.getFullYear())*12+B.getMonth()-d.getMonth();if(B.getDate()<d.getDate())m--;if(m<0)return"";const a=Math.floor(m/12),r=m%12;return a?`${a}년 ${r}개월`:`${r}개월`}
 const normName=s=>String(s??"").replace(/\(.*?\)/g,"").replace(/\s+/g,"").replace(/(님|씨|프로|사원|주임|대리|과장|차장|부장|파트장|팀장|본부장|책임|선임|수석|매니저|반장|조장|직장|기사|팀원)$/,"").toLowerCase();
 const tokens=s=>String(s??"").split(/[\s·,\/()\-_>]+/).map(t=>t.trim()).filter(t=>t.length>=2);
@@ -507,7 +526,7 @@ function buildYear(y){
  const d=YD(y),ov=OV(y),awards=CFG.years[y].awards;
  const byName=new Map();for(const e of S.emps){for(const k of new Set([normName(e.name),normName(e.eng)].filter(Boolean))){if(!byName.has(k))byName.set(k,[]);byName.get(k).push(e)}}
  d.unknown=new Map();
- for(const r of d.recs){r.award=awardOf(y,r.awardRaw);if(!r.award&&r.awardRaw)d.unknown.set(r.awardRaw,(d.unknown.get(r.awardRaw)||0)+1);
+ for(const r of d.all){r.award=awardOf(y,r.awardRaw);if(!r.award&&r.awardRaw)d.unknown.set(r.awardRaw,(d.unknown.get(r.awardRaw)||0)+1);
   r.emp=null;r.how="";r.cands=[];const o=ov[r.key];
   if(o==="__none"){r.how="제외";continue}
   if(o&&S.byId.has(o)){r.emp=S.byId.get(o);r.how="수동";continue}
@@ -518,7 +537,8 @@ function buildYear(y){
    const best=Math.max(...sc.map(x=>x.s)),top=sc.filter(x=>x.s===best);if(best>0&&top.length===1){r.emp=top[0].e;r.how="자동(소속)";continue}
    r.cands=c;r.how="동명이인";continue}
   r.how="명부 없음"}
- for(const r of d.recs){if(!r.o)r.o={when:r.when,what:r.what,res:r.res};for(const f of["when","what","res"])r[f]=trOf(r.o[f])}
+ for(const r of d.all){if(!r.o)r.o={when:r.when,what:r.what,res:r.res};for(const f of["when","what","res"])r[f]=trOf(r.o[f])}
+ const m=MN(y);for(const r of d.all)r.mon=isM(y)?monOf(y,r.time):"";d.recs=m?d.all.filter(r=>r.mon===m):d.all;
  const seen=new Map();for(const r of d.recs){r.dup=false;const k=(r.emp?r.emp.id:normName(r.name))+"|"+r.award+"|"+String(r.what).replace(/\s+/g,"").slice(0,60);if(r.what&&seen.has(k)){r.dup=true;seen.get(k).dup=true}else seen.set(k,r)}
  const g=new Map();
  for(const r of d.recs){if(r.how==="제외")continue;const k=nomKey(r);
@@ -534,7 +554,7 @@ function buildYear(y){
    if(/퇴직|퇴사|휴직|resign/i.test(e.stat))f.push({t:e.stat,red:true});
    for(const a of awards)if(a.leader&&n.cnt[a.id]&&!LEADER_RE.test(e.pos+" "+e.grade))f.push({t:awShort(a)+": 직책 확인"})}
   if(n.recs.some(r=>r.dup))f.push({t:"중복 의심"});n.flags=f;
-  const ex=EXy[n.k],bad=n.recs.length&&n.recs.every(r=>(RVy[r.key]||{}).st==="부적합");
+  n.mon=m;const ex=EXy[(m?m+"|":"")+n.k],bad=n.recs.length&&n.recs.every(r=>(RVy[r.key]||{}).st==="부적합");
   n.out=ex&&ex.st==="제외"?{reason:ex.reason||"",t:ex.t}:bad?{reason:[...new Set(n.recs.map(r=>(RVy[r.key]||{}).memo).filter(Boolean))].join(" / ")||"검토 상태 부적합",t:null}:null;return n});
 }
 /* 외국어(베트남어·영어) → 한국어 번역: 크롬 내장 번역기(Translator API)로 이 PC 안에서만 번역. 결과는 이 브라우저에 저장 */
@@ -599,7 +619,7 @@ async function loadYear(y,force,live){const d=YD(y);if(!d.src.length&&!d.doc.len
  let recs=[];for(const f of its)recs=recs.concat(parseResp(y,sheetRows(XLSX.read(f.buf,{type:"array",cellDates:true})),f.name));
  const warn=[];let nd=0;for(const f of ds){try{const r=parseDocx(y,await unzipEntry(await f.arrayBuffer(),"word/document.xml"),f.name,f.lastModified);recs=recs.concat(r.recs);nd+=r.recs.length;if(r.warn)warn.push(r.warn)}catch(e){warn.push(`${f.name}: ${e.message}`)}}
  d.docInfo={files:ds.length,recs:nd,warn};
- d.recs=recs.sort((a,b)=>(b.time||0)-(a.time||0));d.files=its.map(f=>f.name);return true}
+ d.all=recs.sort((a,b)=>(b.time||0)-(a.time||0));d.files=its.map(f=>f.name);return true}
 async function loadAll(force,live){
  try{let ch=await loadEmp(force);for(const y of Object.keys(S.Y))if(CFG.years[y]&&await loadYear(y,force,live))ch=true;
   S.updated=new Date();const st=YD(Y()).snapT;$("#lupd").textContent=S.bundleT?ymdhm(S.bundleT)+" 기준":DAILY()&&st?ymdhm(st)+" 기준":hms(S.updated);setLive(true);if(ch||force){buildAll();renderAll()}if(TR.on)trRun()}
@@ -621,7 +641,7 @@ $("#sync-time").onchange=e=>{if(!e.target.value)return;SY().time=e.target.value;
 const XT=[{description:"Excel",accept:{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":[".xlsx"],"application/vnd.ms-excel":[".xls"],"text/csv":[".csv"]}}];
 async function setResp(y,src){S.bundleT=null;YD(y).src=src;YD(y).sig="";if(FS&&src[0]?.getFile)await idb.set("resp:"+y,src);await loadAll(true,true);go(S.view==="connect"&&src.length?"dash":S.view)}
 $("#b-resp").onclick=async()=>{if(FS){try{await setResp(Y(),await showOpenFilePicker({multiple:true,types:XT}))}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-resp").click()};
-$("#b-resp-x").onclick=async()=>{const d=YD(Y());d.src=[];d.recs=[];d.noms=[];d.sig="";d.snapT=null;await idb.set("resp:"+Y(),null);await idb.set("snap:"+Y(),null);buildAll();renderAll()};
+$("#b-resp-x").onclick=async()=>{const d=YD(Y());d.src=[];d.all=[];d.recs=[];d.noms=[];d.sig="";d.snapT=null;await idb.set("resp:"+Y(),null);await idb.set("snap:"+Y(),null);buildAll();renderAll()};
 $("#b-emp").onclick=async()=>{if(FS){try{const[h]=await showOpenFilePicker({types:XT});S.empSrc=h;S.empSig="";await idb.set("emp",h);await loadAll(true)}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-emp").click()};
 $("#b-ph").onclick=async()=>{if(window.showDirectoryPicker){try{const d=await showDirectoryPicker();S.phDir=d;await idb.set("ph",d);const n=await loadPhotos(await readDir(d));stepOk("#s-ph",`${d.name} · 사진 ${n}장`);renderAll()}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-ph").click()};
 const DT=[{description:"Word 추천서",accept:{"application/vnd.openxmlformats-officedocument.wordprocessingml.document":[".docx"]}}];
@@ -644,7 +664,7 @@ async function connectFolder(dir){const y=Y(),resp=[],emps=[];let docs=0;
  else if(!emps.length)alert("이 폴더에서 직원 명부(첫 줄에 '사번'·'성명'이 있는 엑셀)를 찾지 못했습니다. ② 명부 선택으로 골라 주세요.")}
 $("#b-all").onclick=async()=>{if(!window.showDirectoryPicker){alert("크롬 또는 엣지에서 열어 주세요.");return}
  try{await connectFolder(await showDirectoryPicker({id:"award-data",mode:"read"}))}catch(e){if(e.name!=="AbortError")alert("연결하지 못했습니다: "+e.message)}};
-$("#b-doc-x").onclick=async()=>{const d=YD(Y());d.doc=[];d.docInfo=null;d.sig="";await idb.set("doc:"+Y(),null);d.recs=d.recs.filter(r=>!r.manual);await loadAll(true);buildAll();renderAll()};
+$("#b-doc-x").onclick=async()=>{const d=YD(Y());d.doc=[];d.docInfo=null;d.sig="";await idb.set("doc:"+Y(),null);d.all=d.all.filter(r=>!r.manual);await loadAll(true);buildAll();renderAll()};
 $("#fi-doc").onchange=e=>{setDoc(Y(),[...e.target.files]);e.target.value=""};
 $("#fi-resp").onchange=e=>setResp(Y(),[...e.target.files]);
 $("#fi-emp").onchange=async e=>{S.empSrc=e.target.files[0];S.empSig="";await loadAll(true)};
@@ -668,17 +688,18 @@ async function restore(){
 /* ================= 내비게이션 ================= */
 function go(v){S.view=v;["connect","settings","dash","table","org","check"].forEach(x=>$("#v-"+x).classList.toggle("hidden",x!==v));
  $$("#nav-view button,#nav-set button").forEach(b=>b.setAttribute("aria-current",b.dataset.view===v));
- const needData=["dash","table","org","check"].includes(v);const has=v==="org"?Object.values(S.Y).some(d=>d.recs.length):YD(Y()).recs.length>0;
+ const needData=["dash","table","org","check"].includes(v);const has=v==="org"?Object.values(S.Y).some(d=>d.all.length):YD(Y()).all.length>0;
  $("#nodata").classList.toggle("hidden",!needData||has);if(needData&&!has){$("#v-"+v).classList.add("hidden");$("#nodata").innerHTML=`${esc(Y())}년 추천 응답 파일이 아직 연결되지 않았습니다.<br><br><button class="btn" type="button" onclick="go('connect')">데이터 연결로 가기</button>`}
  renderView();window.scrollTo(0,0)}
 $("#nav-view").onclick=$("#nav-set").onclick=e=>{const b=e.target.closest("button");if(b)go(b.dataset.view)};
-$("#nav-year").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.add!=null){addYear();return}CFG.cur=b.dataset.y;saveCfg();S.aw="";loadAll(false).then(()=>{buildAll();renderAll();go(S.view)})};
+$("#nav-mon").onclick=e=>{const b=e.target.closest("button[data-m]");if(!b)return;S.mon=b.dataset.m;S.monY=Y();buildYear(Y());renderAll()};
+$("#nav-year").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.add!=null){addYear();return}CFG.cur=b.dataset.y;S.monY=null;saveCfg();S.aw="";loadAll(false).then(()=>{buildAll();renderAll();go(S.view)})};
 $("#nav-aw").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.add!=null){go("settings");addAward();return}S.aw=b.dataset.a;renderAll()};
 
 function addYear(){const last=yearsSorted()[0];const sug=String((+last||new Date().getFullYear())+1);
  const y=(prompt("추가할 연도를 입력하세요 (예: 2027)",sug)||"").trim();if(!/^\d{4}$/.test(y))return;if(CFG.years[y]){alert("이미 있는 연도입니다");return}
- const src=CFG.years[last];CFG.years[y]={start:`${y}-11-25`,dead:`${y}-12-11T18:00`,base:`${y}-12-31`,awards:JSON.parse(JSON.stringify(src?src.awards:DEFAULT_AWARDS))};
- CFG.cur=y;saveCfg();S.aw="";renderAll();go("settings");toast(`${y}년을 추가했습니다. 기간과 포상을 확인해 주세요.`)}
+ CFG.years[y]=newYearCfg(y);
+ CFG.cur=y;S.monY=null;saveCfg();S.aw="";renderAll();go("settings");toast(isM(y)?`${y}년을 추가했습니다. 매월 포상으로 설정했습니다(매월 말일 18:00 마감). 설정에서 바꿀 수 있습니다.`:`${y}년을 추가했습니다. 기간과 포상을 확인해 주세요.`)}
 $("#b-year-add2").onclick=addYear;
 $("#b-year-del").onclick=async()=>{const y=Y();if(Object.keys(CFG.years).length<2){alert("연도가 하나뿐이라 삭제할 수 없습니다");return}
  if(!confirm(`${y}년 설정과 이 브라우저에 저장된 ${y}년 검토 상태·메모를 삭제합니다.\n엑셀 원본 파일은 지워지지 않습니다. 계속할까요?`))return;
@@ -691,23 +712,26 @@ $("#b-aw-add").onclick=()=>addAward();
 function renderAll(){renderNav();renderView();renderSync()}
 function renderNav(){
  const y=Y();$$(".yy").forEach(e=>e.textContent=y);
- $("#title").textContent=`${y}년 포상 추천 현황`;document.title=`${y}년 포상 추천 현황`;
+ const m=MN(y),ttl=`${y}년${m?" "+mLabel(m):""} 포상 추천 현황`;$("#title").textContent=ttl;document.title=ttl;
+ $("#sec-mon").classList.toggle("hidden",!isM(y));if(isM(y)){const all=(YD(y).all||[]).filter(r=>r.how!=="제외"),cnt={};for(const r of all)cnt[r.mon]=(cnt[r.mon]||0)+1;
+  const ks=[...new Set(Array.from({length:12},(_,i)=>`${y}-${p2(i+1)}`).concat(Object.keys(cnt).filter(Boolean)))].sort(),now=monOf(y,new Date());
+  $("#nav-mon").innerHTML=`<button type="button" data-m="" aria-current="${m===""}">전체 (연간)<span class="n">${all.length||""}</span></button>`+ks.map(k=>`<button type="button" data-m="${k}" aria-current="${k===m}"${k>now?' class="fut"':""}>${k.startsWith(y)?mLabel(k):k.slice(0,4)+"년 "+mLabel(k)}${k===now?" · 이번 달":""}<span class="n">${cnt[k]||""}</span></button>`).join("")}
  const aws=YC().awards;$("#subtitle").textContent=aws.map(a=>a.name).join(" · ")+" — 파일은 이 PC에서만 읽고 외부로 보내지 않습니다";
- $("#nav-year").innerHTML=yearsSorted().map(x=>`<button type="button" data-y="${x}" aria-current="${x===y}">${x}년<span class="n">${S.Y[x]?.recs.length?S.Y[x].recs.filter(r=>r.how!=="제외").length+"건":""}</span></button>`).join("")+`<button type="button" class="add" data-add>+ 연도 추가</button>`;
+ $("#nav-year").innerHTML=yearsSorted().map(x=>`<button type="button" data-y="${x}" aria-current="${x===y}">${x}년<span class="n">${S.Y[x]?.all?.length?S.Y[x].all.filter(r=>r.how!=="제외").length+"건":""}</span></button>`).join("")+`<button type="button" class="add" data-add>+ 연도 추가</button>`;
  const recs=YD(y).recs.filter(r=>r.how!=="제외");
- $("#aw-h").textContent=`${y}년 포상`;
+ $("#aw-h").textContent=`${y}년${m?" "+mLabel(m):""} 포상`;
  $("#nav-aw").innerHTML=`<button type="button" data-a="" aria-current="${S.aw===""}">전체<span class="n">${recs.length||""}</span></button>`+
   aws.map(a=>`<button type="button" data-a="${a.id}" aria-current="${S.aw===a.id}"><i class="sw" style="background:${a.color}"></i>${esc(a.name)}<span class="n">${recs.filter(r=>r.award===a.id).length||""}</span></button>`).join("")+
   (recs.some(r=>!r.award)?`<button type="button" data-a="?" aria-current="${S.aw==="?"}"><i class="sw" style="background:#999"></i>미분류<span class="n">${recs.filter(r=>!r.award).length}</span></button>`:"")+
   `<button type="button" class="add" data-add>+ 포상 추가</button>`;
- const d=YD(y);if(d.src.length)stepOk("#s-resp",(d.files||d.src.map(s=>s.name)).join(", ")+` · ${d.recs.filter(r=>!r.manual).length}건`);else stepNo("#s-resp","연결 안 됨");
+ const d=YD(y);if(d.src.length)stepOk("#s-resp",(d.files||d.src.map(s=>s.name)).join(", ")+` · ${d.all.filter(r=>!r.manual).length}건`);else stepNo("#s-resp","연결 안 됨");
  const di=d.docInfo;if(d.doc.length&&di)stepOk("#s-doc",(d.doc.length===1&&d.doc[0].kind==="directory"?d.doc[0].name+" 폴더 · ":"")+`추천서 ${di.files}개 · ${di.recs}건`);else stepNo("#s-doc","연결 안 됨");
  $("#doc-warn").innerHTML=di&&di.warn.length?"확인 필요:<br>"+di.warn.map(esc).join("<br>"):"";
  const chk=d.recs.filter(r=>!r.emp&&r.how!=="제외").length+d.noms.filter(n=>n.emp&&n.flags.length).length;
  $("#n-check").textContent=chk||"";$("#n-table").textContent=recs.length||"";
  setLive(true);dday()}
-function dday(){const dl=toDate(YC().dead);if(!dl){$("#dday").textContent="마감";$("#ddayv").textContent="-";return}
- $("#dday").textContent=`추천 마감 ${dl.getMonth()+1}. ${dl.getDate()}. ${p2(dl.getHours())}:${p2(dl.getMinutes())}`;const n=Math.ceil((dl-new Date())/864e5);$("#ddayv").textContent=dl<new Date()?"마감됨":n<=0?"오늘 마감":`D-${n}`}
+function dday(){const y=Y(),mk=isM(y)?(MN(y)||monOf(y,new Date())):"",dl=mk?mDead(y,mk):toDate(YC().dead);if(!dl){$("#dday").textContent="마감";$("#ddayv").textContent="-";return}
+ $("#dday").textContent=`${mk?mLabel(mk)+" ":""}추천 마감 ${dl.getMonth()+1}. ${dl.getDate()}. ${p2(dl.getHours())}:${p2(dl.getMinutes())}`;const n=Math.ceil((dl-new Date())/864e5);$("#ddayv").textContent=dl<new Date()?"마감됨":n<=0?"오늘 마감":`D-${n}`}
 setInterval(dday,60000);
 
 const awOK=r=>!S.aw||(S.aw==="?"?!r.award:r.award===S.aw);
@@ -724,17 +748,20 @@ const behHTML=r=>r.beh.map(b=>typeof b==="number"?CIRC[b-1]+" "+BEH[b-1]:esc(b))
 function renderView(){const v=S.view;if(v==="dash")renderDash();else if(v==="table")renderTable();else if(v==="org")renderOrg();else if(v==="check")renderCheck();else if(v==="settings")renderSettings()}
 
 function renderDash(){
- const y=Y(),d=YD(y),aws=YC().awards,recs=d.recs.filter(r=>r.how!=="제외");if(!recs.length&&!d.noms.length)return;
+ const y=Y(),d=YD(y),aws=YC().awards,recs=d.recs.filter(r=>r.how!=="제외");if(!d.all.length)return;
  const unm=recs.filter(r=>!r.emp).length,fl=d.noms.filter(n=>n.flags.some(f=>f.red)).length,today=recs.filter(r=>ymd(r.time)===ymd(new Date())).length;
  const outN=d.noms.filter(n=>n.out);
  $("#kpis").innerHTML=`<div class="kpi"><span>총 추천</span><b>${recs.length}</b></div><div class="kpi"><span>추천 대상 인원</span><b>${d.noms.length-outN.length}</b></div>`+
   aws.map(a=>`<div class="kpi"><span><i style="background:${a.color}"></i>${esc(a.name)}</span><b>${recs.filter(r=>r.award===a.id).length}</b></div>`).join("")+
   `<div class="kpi"><span>오늘 접수</span><b>${today}</b></div><div class="kpi${unm?" warn":""}"><span>명부 매칭 필요</span><b>${unm}</b></div><div class="kpi${fl?" warn":""}"><span>추천 제외 의심 인원</span><b>${fl}</b></div><div class="kpi"><span>추천 제외 (HR 부적합)</span><b>${outN.length}</b></div>`;
- const st=toDate(YC().start)||new Date(recs.reduce((m,r)=>r.time&&r.time<m?r.time:m,new Date())),dl=toDate(YC().dead)||new Date();
+ const mm=MN(y);$("#days").previousElementSibling.textContent=isM(y)&&!mm?"월별 접수":"일자별 접수";
+ if(isM(y)&&!mm){const ks=Array.from({length:12},(_,i)=>`${y}-${p2(i+1)}`),mc=Object.fromEntries(ks.map(k=>[k,0]));for(const r of recs)if(r.mon in mc)mc[r.mon]++;const mx2=Math.max(1,...Object.values(mc));
+  $("#days").innerHTML=ks.map(k=>`<div style="height:${mc[k]/mx2*100}%" title="${mLabel(k)} · ${mc[k]}건"><span>${mc[k]||""}</span></div>`).join("");$("#dlab").innerHTML=ks.map(k=>`<span>${mLabel(k)}</span>`).join("")}
+ const st=mm?new Date(+mDead(y,prevYm(mm))+1):toDate(YC().start)||new Date(recs.reduce((m,r)=>r.time&&r.time<m?r.time:m,new Date())),dl=mm?mDead(y,mm):toDate(YC().dead)||new Date();
  const end=new Date(Math.min(Date.now(),dl)),days=[];for(let x=new Date(st.getFullYear(),st.getMonth(),st.getDate());x<=end&&days.length<120;x=new Date(x.getFullYear(),x.getMonth(),x.getDate()+1))days.push(ymd(x));
  const dc=Object.fromEntries(days.map(x=>[x,0]));for(const r of recs){const k=ymd(r.time);if(k in dc)dc[k]++}const mx=Math.max(1,...Object.values(dc));
- $("#days").innerHTML=days.map(x=>`<div style="height:${dc[x]/mx*100}%" title="${x} · ${dc[x]}건"><span>${dc[x]||""}</span></div>`).join("");
- const stp=Math.max(1,Math.ceil(days.length/8));$("#dlab").innerHTML=days.map((x,i)=>`<span>${i%stp===0?x.slice(5):""}</span>`).join("");
+ if(!(isM(y)&&!mm)){$("#days").innerHTML=days.map(x=>`<div style="height:${dc[x]/mx*100}%" title="${x} · ${dc[x]}건"><span>${dc[x]||""}</span></div>`).join("");
+ const stp=Math.max(1,Math.ceil(days.length/8));$("#dlab").innerHTML=days.map((x,i)=>`<span>${i%stp===0?x.slice(5):""}</span>`).join("")}
  const oc={};for(const n of d.noms)oc[n.div]=(oc[n.div]||0)+n.recs.length;const os=Object.entries(oc).sort((a,b)=>b[1]-a[1]),om=Math.max(1,...os.map(x=>x[1]));
  $("#orgs").innerHTML=os.slice(0,10).map(([k,v])=>`<div class="hb"><span class="t" title="${esc(k)}">${esc(k)}</span><div class="b"><div style="width:${v/om*100}%"></div></div><span class="n">${v}</span></div>`).join("")||"<p class='note'>데이터 없음</p>";
  fillDiv($("#v-dash .fdiv"),d.noms);
@@ -791,7 +818,9 @@ function renderCheck(){
  ${fl.length?`<div class="tw"><table><thead><tr><th>대상자</th><th>소속</th><th>직급·직책</th><th>입사일</th><th>확인 사항</th><th>추천</th></tr></thead><tbody>${fl.map(n=>`<tr><td><a href="#" data-k="${esc(n.k)}" data-y="${y}">${esc(n.name)}</a></td><td>${esc(n.emp.org)}</td><td>${esc([n.emp.grade,n.emp.pos].filter(Boolean).join(" · "))}</td><td>${ymd(n.emp.hire)}</td><td>${flagsHTML(n.flags)}</td><td>${n.recs.length}</td></tr>`).join("")}</tbody></table></div>`:"<p>해당 없음</p>"}</div>`}
 
 function renderSettings(){
- const c=YC();$("#f-start").value=c.start||"";$("#f-dead").value=c.dead||"";$("#f-base").value=c.base||"";
+ const c=YC(),mo=c.cycle==="month";$("#f-cycle").value=mo?"month":"year";$$("#v-settings .mo").forEach(x=>x.style.display=mo?"":"none");$$("#v-settings .yo").forEach(x=>x.style.display=mo?"none":"");
+ const md=$("#f-mday");if(md.options.length<2)md.innerHTML=`<option value="0">말일</option>`+Array.from({length:28},(_,i)=>`<option value="${i+1}">${i+1}일</option>`).join("");md.value=String(c.mday||0);$("#f-mtime").value=c.mtime||"18:00";
+ $("#f-start").value=c.start||"";$("#f-dead").value=c.dead||"";$("#f-base").value=c.base||"";
  $("#aw-rows").innerHTML=c.awards.map(a=>`<tr data-id="${a.id}"><td><input type="color" data-f="color" value="${a.color}" aria-label="색"></td><td><input data-f="name" value="${esc(a.name)}" aria-label="포상 이름" style="width:100%"></td>
  <td><select data-f="leader" aria-label="대상"><option value="0"${a.leader?"":" selected"}>전 직원</option><option value="1"${a.leader?" selected":""}>리더(파트장급 이상)</option></select></td>
  <td><input data-f="kw" value="${esc(a.kw||"")}" placeholder="예: 협업,collab" style="width:100%"></td><td><input data-f="memo" value="${esc(a.memo||"")}" style="width:100%"></td>
@@ -799,6 +828,7 @@ function renderSettings(){
  const un=YD(Y()).unknown;$("#aw-unknown").innerHTML=un&&un.size?`<div class="panel" style="background:var(--amberbg);border-color:#f5c78a;margin:14px 0 0"><b>응답에 있지만 어느 포상에도 연결되지 않은 답</b>
  ${[...un.entries()].map(([k,v])=>`<div class="row" style="margin-top:6px"><span>“${esc(k)}” ${v}건</span><button class="btn sec" type="button" data-addaw="${esc(k)}">이 이름으로 포상 추가</button></div>`).join("")}</div>`:""}
 ["#f-start","#f-dead","#f-base"].forEach(s=>$(s).addEventListener("change",()=>{const c=YC();c.start=$("#f-start").value;c.dead=$("#f-dead").value;c.base=$("#f-base").value;saveCfg();buildAll();renderNav();toast("저장했습니다")}));
+["#f-cycle","#f-mday","#f-mtime"].forEach(s=>$(s).addEventListener("change",()=>{const c=YC();if($("#f-cycle").value==="month"){c.cycle="month";c.mday=+$("#f-mday").value||0;c.mtime=$("#f-mtime").value||"18:00"}else delete c.cycle;S.monY=null;saveCfg();buildAll();renderAll();toast("저장했습니다")}));
 $("#aw-rows").addEventListener("change",e=>{const tr=e.target.closest("tr"),f=e.target.dataset.f;if(!tr||!f)return;const a=YC().awards.find(x=>x.id===tr.dataset.id);
  a[f]=f==="leader"?e.target.value==="1":e.target.value.trim();saveCfg();buildAll();renderNav();toast("저장했습니다")});
 $("#v-settings").addEventListener("click",e=>{const d=e.target.closest("[data-del]");if(d){const aws=YC().awards,a=aws.find(x=>x.id===d.dataset.del);const n=YD(Y()).recs.filter(r=>r.award===a.id).length;
@@ -859,7 +889,7 @@ document.addEventListener("click",e=>{const fx=e.target.closest("[data-fix]");if
 function outHTML(y,ns){if(!ns.length)return"";return`<div class="panel outp"><h2>추천 제외 인원 (${ns.length}명) <small style="font-size:13px;color:var(--mut);font-weight:500">${y}년 · HR 검토 부적합</small></h2>
  <div class="tw"><table><thead><tr><th>성명</th><th>본부 · 팀</th><th>추천</th><th>제외 사유</th><th>제외일</th><th></th></tr></thead><tbody>${ns.sort((a,b)=>a.div.localeCompare(b.div,"ko")||a.name.localeCompare(b.name,"ko")).map(n=>`<tr><td><a href="#" data-k="${esc(n.k)}" data-y="${y}">${esc(n.name)}</a></td><td>${esc(n.div)} · ${esc(n.team)}</td><td>${n.recs.length}건</td><td class="txt">${esc(n.out.reason)||"-"}</td><td style="white-space:nowrap">${n.out.t?ymd(new Date(n.out.t)):""}</td>
  <td style="white-space:nowrap"><button class="btn sec" type="button" data-back="${esc(n.k)}" data-y="${y}">다시 추천으로</button></td></tr>`).join("")}</tbody></table></div></div>`}
-function setOut(y,k,reason){const n=YD(y).noms.find(x=>x.k===k);if(!n)return;const ex=EX(y),rv=RV(y);
+function setOut(y,k0,reason){const n=YD(y).noms.find(x=>x.k===k0);if(!n)return;const ex=EX(y),rv=RV(y),k=(MN(y)?MN(y)+"|":"")+k0;
  if(reason===null){delete ex[k];for(const r of n.recs)if((rv[r.key]||{}).st==="부적합")rv[r.key]={...rv[r.key],st:"미검토"}}
  else{ex[k]={st:"제외",reason,t:Date.now()};for(const r of n.recs)rv[r.key]={...(rv[r.key]||{}),st:"부적합"}}
  LS.set("award.ex."+y,ex);LS.set("award.rv."+y,rv);buildYear(y);renderAll();toast(reason===null?`${n.name} — 다시 추천 대상으로 돌렸습니다`:`${n.name} — 추천 제외로 분류했습니다`)}
@@ -888,7 +918,7 @@ function formHTML(y,n){const e=n.emp,aws=CFG.years[y].awards,R=n.recs,now=new Da
  const MAX=8,show=R.slice(0,MAX),per=Math.max(45,Math.floor(1100/Math.max(1,show.length)/3));
  const v=(t,k)=>t?esc(clip(t,k)):'<span class="off">-</span>';
  return`<div class="sheet">
- <div class="sh"><h2>${esc(y)}년 포상 추천서</h2><small>대외비 · HR파트<br>${ymdhm(now)} 기준 · 추천 ${R.length}건 요약</small></div>
+ <div class="sh"><h2>${esc(y)}년${n.mon?" "+mLabel(n.mon):""} 포상 추천서</h2><small>대외비 · HR파트<br>${ymdhm(now)} 기준 · 추천 ${R.length}건 요약</small></div>
  <h3>1. 추천 포상</h3>
  <table><thead><tr><th style="width:44px">선택</th><th>포상명</th><th style="width:150px">대상</th><th style="width:80px">추천 건수</th></tr></thead><tbody>
  ${aws.map(a=>{const c=n.cnt[a.id]||0;return`<tr class="${c?"on":"off"}"><td class="bx" style="text-align:center">${c?"☑":"□"}</td><td><i class="sw" style="background:${a.color};display:inline-block;width:10px;height:10px;margin-right:6px"></i>${esc(a.name)}</td><td>${a.leader?"파트장급 이상":"전 직원"}</td><td style="text-align:center">${c?c+"건":"-"}</td></tr>`}).join("")}
@@ -922,9 +952,9 @@ function exportXlsx(){
  for(const y of ys){const aws=CFG.years[y].awards,rv=RV(y);const aw=ys.length===1?S.aw:"";
   const noms=YD(y).noms.filter(n=>(!aw||(aw==="?"?n.cnt[""]:n.cnt[aw]))&&(!dvv||n.div===dvv)&&(!tv||n.team===tv)&&(!q||(n.name+n.dept).toLowerCase().includes(q)||n.recs.some(r=>recQ(r,q))))
    .sort((a,b)=>!!a.out-!!b.out||a.div.localeCompare(b.div,"ko")||a.team.localeCompare(b.team,"ko")||b.recs.length-a.recs.length);
-  for(const n of noms){const e=n.emp||{};const o={"추천 상태":n.out?"추천 제외":"추천","제외 사유":n.out?n.out.reason:"","연도":+y,"본부":n.div,"팀":n.team,"파트":e.part||n.ext?.part||"","구분":e.id?"":(n.ext?.kind||"명부 외"),"사번":e.id||"","성명":n.name,"법인":e.corp||"","직급":e.grade||"","직책":e.pos||"","입사일":ymd(e.hire),"근속":tenure(e.hire,y)};
+  for(const n of noms){const e=n.emp||{};const o={"추천 상태":n.out?"추천 제외":"추천","제외 사유":n.out?n.out.reason:"","연도":+y,"월":isM(y)?(MN(y)?mLabel(MN(y)):"전체"):"","본부":n.div,"팀":n.team,"파트":e.part||n.ext?.part||"","구분":e.id?"":(n.ext?.kind||"명부 외"),"사번":e.id||"","성명":n.name,"법인":e.corp||"","직급":e.grade||"","직책":e.pos||"","입사일":ymd(e.hire),"근속":tenure(e.hire,y)};
    for(const a of aws)o[a.name]=n.cnt[a.id];if(n.cnt[""])o["미분류"]=n.cnt[""];o["총 추천"]=n.recs.length;o["최근 추천"]=ymdhm(n.last);o["확인 사항"]=n.flags.map(f=>f.t).join(", ");o["입력 소속(미매칭)"]=n.emp?"":n.dept;s1.push(o);
-   for(const r of n.recs){if(aw&&!(aw==="?"?!r.award:r.award===aw))continue;const rr=rv[r.key]||{};const x={"연도":+y,"접수시각":ymdhm(r.time),"포상":awOf(y,r.award)?.name||r.awardRaw,"본부":n.div,"팀":n.team,"사번":e.id||"","성명":n.name,"입력 이름":r.name,"입력 소속":r.dept,"매칭":r.how,
+   for(const r of n.recs){if(aw&&!(aw==="?"?!r.award:r.award===aw))continue;const rr=rv[r.key]||{};const x={"연도":+y,"월":r.mon?mLabel(r.mon):"","접수시각":ymdhm(r.time),"포상":awOf(y,r.award)?.name||r.awardRaw,"본부":n.div,"팀":n.team,"사번":e.id||"","성명":n.name,"입력 이름":r.name,"입력 소속":r.dept,"매칭":r.how,
     "직급":e.grade||"","직책":e.pos||"","입사일":ymd(e.hire),"체크한 행동":r.beh.map(b=>typeof b==="number"?b+". "+BEH[b-1]:b).join(" / "),"언제":r.when,"무엇을":r.what,"결과":r.res,"원문(번역 전)":r.o&&(r.o.what!==r.what||r.o.res!==r.res||r.o.when!==r.when)?[r.o.when,r.o.what,r.o.res].filter(Boolean).join(" / "):"","중복 의심":r.dup?"Y":"","검토 상태":rr.st||"미검토","검토 메모":rr.memo||"","응답파일":r.src,"응답ID":r.id};
     if(sr)x["추천인"]=r.who;s2.push(x)}}}
  if(!s1.length){alert("내려받을 후보자가 없습니다");return}
@@ -932,7 +962,7 @@ function exportXlsx(){
  w1["!cols"]=Object.keys(s1[0]).map(k=>({wch:/확인|소속/.test(k)?22:/본부|팀|입사|최근/.test(k)?13:9}));
  w2["!cols"]=Object.keys(s2[0]||{}).map(k=>({wch:/무엇을|결과/.test(k)?40:/언제|행동|메모/.test(k)?26:/본부|팀|시각|포상|소속|파일/.test(k)?14:8}));
  XLSX.utils.book_append_sheet(wb,w1,"후보자 (본부·팀별)");XLSX.utils.book_append_sheet(wb,w2,"추천 상세");
- const d=new Date();XLSX.writeFile(wb,`포상추천현황_${ys.length>1?"전체연도":ys[0]}_${ymd(d).replace(/\./g,"")}_${p2(d.getHours())}${p2(d.getMinutes())}.xlsx`)}
+ const d=new Date();XLSX.writeFile(wb,`포상추천현황_${ys.length>1?"전체연도":ys[0]+(MN(ys[0])?"_"+mLabel(MN(ys[0])):"")}_${ymd(d).replace(/\./g,"")}_${p2(d.getHours())}${p2(d.getMinutes())}.xlsx`)}
 
 /* ================= PPT ================= */
 $("#b-ppt").onclick=async()=>{
@@ -955,7 +985,7 @@ async function makePPT(){
   s.addText(String(pageNo),{x:12.3,y:7.05,w:0.6,h:0.3,fontFace:F,fontSize:9,color:"8A90A2",align:"right"})};
  // 표지
  {const s=pptx.addSlide();pageNo++;s.background={color:NAVY};
-  const ys=data.map(d=>d.y);const yl=ys.length>1?`${ys[ys.length-1]}~${ys[0]}년`:`${ys[0]}년`;
+  const ys=data.map(d=>d.y);const yl=ys.length>1?`${ys[ys.length-1]}~${ys[0]}년`:`${ys[0]}년${MN(ys[0])?" "+mLabel(MN(ys[0])):""}`;
   s.addText("NEX+ HR파트",{x:0.8,y:0.7,w:6,h:0.4,fontFace:F,fontSize:14,color:"9AA6D8"});
   s.addText(`${yl} 포상 추천 현황`,{x:0.8,y:2.4,w:11.5,h:1,fontFace:F,fontSize:40,bold:true,color:"FFFFFF"});
   const awn=data.length===1?CFG.years[data[0].y].awards.filter(a=>!data[0].aw||a.id===data[0].aw).map(a=>a.name).join(" · "):"연도별 · 본부별 · 팀별";
@@ -966,7 +996,7 @@ async function makePPT(){
  for(const Yd of data){
   const y=Yd.y,aws=CFG.years[y].awards.filter(a=>!Yd.aw||a.id===Yd.aw);
   // 연도 요약 (본부 × 포상)
-  {const s=pptx.addSlide();frame(s,`${y}년 본부별 추천 요약`,`후보자 ${Yd.count}명 · 추천 ${Yd.recs}건${scope?" · "+scope:""}`);
+  {const s=pptx.addSlide();frame(s,`${y}년${MN(y)?" "+mLabel(MN(y)):""} 본부별 추천 요약`,`후보자 ${Yd.count}명 · 추천 ${Yd.recs}건${scope?" · "+scope:""}`);
    const hdr=[{text:"본부",options:{bold:true,fill:{color:ZONE}}},{text:"팀 수",options:{bold:true,fill:{color:ZONE},align:"center"}},{text:"후보자",options:{bold:true,fill:{color:ZONE},align:"center"}},
     ...aws.map(a=>({text:a.name,options:{bold:true,fill:{color:ZONE},align:"center",color:hx(a.color)}})),{text:"추천 계",options:{bold:true,fill:{color:ZONE},align:"center"}}];
    const rows=Yd.divs.map(d=>{const ns=d.teams.flatMap(t=>t.noms);return[d.name,{text:String(d.teams.length),options:{align:"center"}},{text:String(ns.length),options:{align:"center"}},
@@ -981,7 +1011,7 @@ async function makePPT(){
    for(const t of d.teams){
     const per=6,pages=Math.ceil(t.noms.length/per);
     for(let p=0;p<pages;p++){const s=pptx.addSlide();
-     frame(s,`${d.name} · ${t.name}`,`${y}년 · 후보자 ${t.noms.length}명${pages>1?` (${p+1}/${pages})`:""}`);
+     frame(s,`${d.name} · ${t.name}`,`${y}년${MN(y)?" "+mLabel(MN(y)):""} · 후보자 ${t.noms.length}명${pages>1?` (${p+1}/${pages})`:""}`);
      const chunk=t.noms.slice(p*per,(p+1)*per);
      for(let i=0;i<chunk.length;i++){const n=chunk[i],e=n.emp;const cx=0.5+(i%3)*4.18,cy=1.4+Math.floor(i/3)*2.8,cw=3.98,ch=2.62;
       s.addShape(pptx.ShapeType.rect,{x:cx,y:cy,w:cw,h:ch,fill:{color:"FFFFFF"},line:{color:LINE,width:1}});
@@ -1004,7 +1034,7 @@ async function makePPT(){
   }
  }
  const d=new Date();const ys=data.map(x=>x.y);
- await pptx.writeFile({fileName:`포상추천현황_${ys.length>1?"전체연도":ys[0]}${dvv?"_"+dvv:""}${tv?"_"+tv:""}_${ymd(d).replace(/\./g,"")}.pptx`})}
+ await pptx.writeFile({fileName:`포상추천현황_${ys.length>1?"전체연도":ys[0]+(MN(ys[0])?"_"+mLabel(MN(ys[0])):"")}${dvv?"_"+dvv:""}${tv?"_"+tv:""}_${ymd(d).replace(/\./g,"")}.pptx`})}
 
 /* ================= 기타 ================= */
 $("#b-print").onclick=()=>window.print();
@@ -1046,11 +1076,18 @@ async function loadBundle(dk){const r=await fetch("data.enc?"+Date.now(),{cache:
  const zip=await openBox(buf.slice(4),dk,magic);
  const B=JSON.parse(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
  if(B.edits){try{applyEdits(JSON.parse(B.edits))}catch(e){console.warn("수정 내용 적용 실패",e)}}
- const y=B.year&&CFG.years[B.year]?B.year:Y(),resp=[],emps=[],docs=[],photos=[];
+ // 응답·추천서 파일은 그 안의 접수 날짜(가장 많은 연도)로 연도를 정함 → 2027년 파일이 들어오면 2027년(매월 포상)으로 자동 분류
+ const fb=B.year||Y(),mode=a=>{const c={};for(const v of a)c[v]=(c[v]||0)+1;return Object.keys(c).sort((x,z)=>c[z]-c[x])[0]};
+ const yearOfRecs=rs=>mode(rs.map(r=>r.time&&r.time.getFullYear()).filter(Boolean).map(String))||fb;
+ const byY=new Map(),put=(yy,k,f)=>{if(!byY.has(yy))byY.set(yy,{resp:[],doc:[]});byY.get(yy)[k].push(f)},resp=[],emps=[],docs=[],photos=[];
  for(const f of B.files){const file=new File([b64d(f.b64)],f.name,{lastModified:f.lm});
-  if(f.kind==="photo")photos.push(file);else if(/\.docx$/i.test(f.name))docs.push(file);else if(/\.(xlsx|xls|csv)$/i.test(f.name)){try{((await classifyXlsx(file))==="emp"?emps:resp).push(file)}catch(e){console.warn(f.name,e)}}}
+  try{if(f.kind==="photo")photos.push(file);
+   else if(/\.docx$/i.test(f.name)){docs.push(file);let yy=fb;try{yy=yearOfRecs(parseDocx(Y(),await unzipEntry(await file.arrayBuffer(),"word/document.xml"),f.name,f.lm).recs)}catch{}put(yy,"doc",file)}
+   else if(/\.(xlsx|xls|csv)$/i.test(f.name)){if((await classifyXlsx(file))==="emp")emps.push(file);else{resp.push(file);let yy=fb;try{yy=yearOfRecs(parseResp(Y(),sheetRows(await readWB(file)),f.name))}catch{}put(yy,"resp",file)}}}
+  catch(e){console.warn(f.name,e)}}
  S.bundleT=new Date(B.t);if(emps.length){emps.sort((a,b)=>b.name.localeCompare(a.name));S.empSrc=emps[0];S.empSig=""}
- const d=YD(y);d.src=resp;d.doc=docs;d.sig="";if(photos.length){const n=await loadPhotos(photos);stepOk("#s-ph",`GitHub 데이터 · 사진 ${n}장`)}
+ let cfgCh=false;for(const[yy,v]of byY){if(!CFG.years[yy]){CFG.years[yy]=newYearCfg(yy);cfgCh=true}const d=YD(yy);d.src=v.resp;d.doc=v.doc;d.sig=""}
+ if(byY.size&&!byY.has(Y())){CFG.cur=[...byY.keys()].sort().pop();S.monY=null;cfgCh=true}if(cfgCh)saveCfg();if(photos.length){const n=await loadPhotos(photos);stepOk("#s-ph",`GitHub 데이터 · 사진 ${n}장`)}
  await loadAll(true,true);
  stepOk("#s-bundle",`${ymdhm(S.bundleT)} 기준 · 응답 ${resp.map(f=>f.name).join(", ")||"없음"} · 명부 ${emps[0]?.name||"없음"} · 추천서 ${docs.length}개${photos.length?` · 사진 ${photos.length}장`:""}${B.edits?" · 수정 내용 포함":""}`);return true}
 async function startData(id,dk){const u=AUTH_USERS.find(x=>x.id===id);
