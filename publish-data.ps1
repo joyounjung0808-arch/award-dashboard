@@ -41,7 +41,8 @@ try {
   $gz.Write($raw, 0, $raw.Length); $gz.Close(); $zip = $ms.ToArray()
   # 내용이 지난번과 같으면 올리지 않음 (암호문은 매번 달라지므로 원문 지문으로 비교)
   $state = Join-Path $PSScriptRoot 'publish-data.state'
-  $fp = ConvertTo-Hex ([Security.Cryptography.SHA256]::Create().ComputeHash($raw))
+  $fpSrc = ConvertTo-Json -InputObject ([ordered]@{ year = $obj.year; files = $obj.files; edits = $obj.edits }) -Depth 4 -Compress   # 시각(t) 제외
+  $fp = ConvertTo-Hex ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($fpSrc)))
   if ((Test-Path $state) -and (Test-Path (Join-Path $PSScriptRoot 'data.enc')) -and ((Get-Content $state -Raw).Trim() -eq $fp)) { Say '바뀐 데이터가 없어 올리지 않았습니다.' 'Yellow'; if (-not $NoPause) { Read-Host '엔터를 누르면 닫힙니다' }; exit 0 }
   $magic = [Text.Encoding]::ASCII.GetBytes('AWD1')
   $enc = Protect-Bytes $zip $key $magic
