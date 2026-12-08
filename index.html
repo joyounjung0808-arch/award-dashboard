@@ -783,15 +783,14 @@ function openFix(y,k){const n=YD(y).noms.find(x=>x.k===k);if(!n)return;const d=$
  <div class="note" style="margin:6px 0 0;font-size:12.5px">성명·팀명을 바르게 고쳐 쓰면 비슷한 직원이 위에 나옵니다. 사번으로도 찾을 수 있습니다. 고른 직원의 사진·입사일·소속이 붙고, 이 사람의 추천 ${n.recs.length}건이 모두 그 직원으로 집계됩니다.</div>
  <div class="fxl" id="fx-list"></div>
  ${n.emp?"":`<h3 style="margin:16px 0 6px;font-size:15px">명부에 없는 직원 (해외법인·도급 등)</h3>
- <div class="note" style="margin:0 0 6px;font-size:12.5px">명부에 없어도 본부·팀을 정해 두면 본부·팀별 리스트, PPT, 엑셀에서 그 본부 아래로 묶입니다.</div>
+ <div class="note" style="margin:0 0 6px;font-size:12.5px">명부에 없어도 명부에 있는 본부 중 하나를 골라 두면 본부·팀별 리스트, PPT, 엑셀에서 그 본부 아래로 묶입니다.</div>
  <div class="row" style="gap:8px;flex-wrap:wrap"><label style="font-size:12.5px">표시 이름<br><input id="fx-xname" value="${esc((n.ext&&n.ext.name)||n.name)}" style="width:150px"></label>
  <label style="font-size:12.5px">구분<br><input id="fx-xkind" list="fx-kinds" value="${esc((n.ext&&n.ext.kind)||"")}" placeholder="해외법인 / 도급" style="width:110px"></label>
- <label style="font-size:12.5px">본부<br><input id="fx-xdiv" list="fx-divs" value="${esc((n.ext&&n.ext.div)||"")}" placeholder="본부 선택·입력" style="width:170px"></label>
+ <label style="font-size:12.5px">본부 <span style="color:var(--red)">필수</span><br><select id="fx-xdiv" style="width:170px"><option value="">본부 선택</option>${[...new Set(S.emps.map(e=>e.div||e.corp).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko")).map(v=>`<option${n.ext&&n.ext.div===v?" selected":""}>${esc(v)}</option>`).join("")}</select></label>
  <label style="font-size:12.5px">팀<br><input id="fx-xteam" list="fx-teams" value="${esc((n.ext&&n.ext.team)||n.dept||"")}" placeholder="팀" style="width:170px"></label>
  <label style="font-size:12.5px">파트·직무<br><input id="fx-xpart" value="${esc((n.ext&&n.ext.part)||"")}" style="width:120px"></label></div>
  <datalist id="fx-kinds"><option value="해외법인"><option value="도급"><option value="파견"><option value="기타"></datalist>
- <datalist id="fx-divs">${[...new Set(S.emps.map(e=>e.div||e.corp).concat(Object.values(MAN(y)).map(m=>m.div)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko")).map(v=>`<option value="${esc(v)}">`).join("")}</datalist>
- <datalist id="fx-teams">${[...new Set(S.emps.map(e=>e.team).concat(Object.values(MAN(y)).map(m=>m.team)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko")).map(v=>`<option value="${esc(v)}">`).join("")}</datalist>
+ <datalist id="fx-teams"></datalist>
  <div class="row" style="margin-top:8px;gap:8px"><button class="btn" type="button" id="fx-xsave">명부 외 직원으로 저장</button>${n.ext?`<button class="btn sec" type="button" id="fx-xdel">지정 해제</button>`:""}</div>`}
  <div class="fbar" style="margin-top:12px">${manual?`<button class="btn sec" type="button" id="fx-auto">자동 매칭으로 되돌리기</button>`:""}<button class="btn sec" type="button" onclick="this.closest('dialog').close()">닫기</button></div>`;
  const draw=()=>{const nm=$("#fx-name").value.trim(),dp=$("#fx-dept").value.trim(),q=nm.replace(/\s+/g,"");
@@ -801,8 +800,9 @@ function openFix(y,k){const n=YD(y).noms.find(x=>x.k===k);if(!n)return;const d=$
  $("#fx-list").onclick=ev=>{const b=ev.target.closest("[data-fxid]");if(!b)return;const id=b.dataset.fxid,o=OV(y);for(const r of n.recs)o[r.key]=id;LS.set("award.ov."+y,o);
   buildYear(y);renderAll();d.close();const e=S.byId.get(id);toast(`${n.name} → ${e.name} (${e.orgShort})로 연결했습니다`)};
  if(manual)$("#fx-auto").onclick=()=>{const o=OV(y);for(const r of n.recs)delete o[r.key];LS.set("award.ov."+y,o);buildYear(y);renderAll();d.close();toast("자동 매칭으로 되돌렸습니다")};
- if(!n.emp){$("#fx-xsave").onclick=()=>{const v=id=>$(id).value.trim(),m={name:v("#fx-xname"),kind:v("#fx-xkind"),div:v("#fx-xdiv"),team:v("#fx-xteam"),part:v("#fx-xpart")};
-   if(!m.div){alert("본부를 입력해 주세요");$("#fx-xdiv").focus();return}const all=MAN(y);all[n.k]=m;LS.set("award.man."+y,all);buildYear(y);renderAll();d.close();toast(`${m.name||n.name} → ${m.div}${m.team?" · "+m.team:""}로 묶었습니다`)};
+ if(!n.emp){const tl=()=>{const dv=$("#fx-xdiv").value;$("#fx-teams").innerHTML=[...new Set(S.emps.filter(e=>!dv||(e.div||e.corp)===dv).map(e=>e.team).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko")).map(v=>`<option value="${esc(v)}">`).join("")};$("#fx-xdiv").onchange=tl;tl();
+  $("#fx-xsave").onclick=()=>{const v=id=>$(id).value.trim(),m={name:v("#fx-xname"),kind:v("#fx-xkind"),div:v("#fx-xdiv"),team:v("#fx-xteam"),part:v("#fx-xpart")};
+   if(!m.div){alert("본부를 골라 주세요");$("#fx-xdiv").focus();return}const all=MAN(y);all[n.k]=m;LS.set("award.man."+y,all);buildYear(y);renderAll();d.close();toast(`${m.name||n.name} → ${m.div}${m.team?" · "+m.team:""}로 묶었습니다`)};
   if(n.ext)$("#fx-xdel").onclick=()=>{const all=MAN(y);delete all[n.k];LS.set("award.man."+y,all);buildYear(y);renderAll();d.close();toast("지정을 해제했습니다")}}
  d.showModal();$("#fx-name").focus()}
 document.addEventListener("click",e=>{const fx=e.target.closest("[data-fix]");if(fx){e.preventDefault();e.stopPropagation();openFix(fx.dataset.y,fx.dataset.fix);return}
