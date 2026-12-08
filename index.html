@@ -511,7 +511,7 @@ function buildYear(y){
   if(!g.has(k))g.set(k,{y,k,emp:r.emp,name:r.emp?r.emp.name:r.name,dept:r.emp?r.emp.org:r.dept,recs:[]});g.get(k).recs.push(r)}
  const cut=cutOf(y);
  d.noms=[...g.values()].map(n=>{n.cnt={};for(const a of awards)n.cnt[a.id]=n.recs.filter(r=>r.award===a.id).length;n.cnt[""]=n.recs.filter(r=>!r.award).length;
-  n.last=n.recs.reduce((m,r)=>r.time&&(!m||r.time>m)?r.time:m,null);n.div=divOf(n.emp);n.team=teamOf(n.emp,n);const mx=!n.emp&&MAN(y)[n.k];n.ext=mx||null;if(mx){if(mx.div)n.div=mx.div;if(mx.team)n.team=mx.team;if(mx.name)n.name=mx.name}
+  n.last=n.recs.reduce((m,r)=>r.time&&(!m||r.time>m)?r.time:m,null);n.div=divOf(n.emp);n.team=teamOf(n.emp,n);let mx=!n.emp&&MAN(y)[n.k];if(!n.emp&&!mx&&isNVN(n))mx={kind:"해외법인(NVN)",div:"모바일사업부",team:/nvn/i.test(n.dept)?n.dept:("NVN "+(n.dept||"")).trim(),auto:true};n.ext=mx||null;if(mx){if(mx.div)n.div=mx.div;if(mx.team)n.team=mx.team;if(mx.name)n.name=mx.name}
   const f=[],e=n.emp;
   if(!e)f.push(n.ext?{t:"명부 외"+(n.ext.kind?" · "+n.ext.kind:"")}:{t:n.recs.some(r=>r.how==="동명이인")?"동명이인 확인":"명부 미확인"});
   else{if(EXEC_RE.test(e.grade)||EXEC_RE.test(e.pos))f.push({t:"임원",red:true});
@@ -521,6 +521,9 @@ function buildYear(y){
    for(const a of awards)if(a.leader&&n.cnt[a.id]&&!LEADER_RE.test(e.pos+" "+e.grade))f.push({t:awShort(a)+": 직책 확인"})}
   if(n.recs.some(r=>r.dup))f.push({t:"중복 의심"});n.flags=f;return n});
 }
+/* 명부에 없는 NVN(베트남 법인) 직원은 모바일사업부로 묶음: 소속에 NVN이 있거나 이름·소속이 베트남어 표기 */
+const VN_RE=/[ăâđêôơưĂÂĐÊÔƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/;
+const isNVN=n=>/nvn|베트남|vietnam/i.test(n.dept)||VN_RE.test(n.name+" "+n.dept);
 const nomKey=r=>r.emp?"E:"+r.emp.id:"U:"+normName(r.name)+"|"+r.dept.replace(/\s+/g,"");
 const buildAll=()=>Object.keys(S.Y).forEach(y=>CFG.years[y]&&buildYear(y));
 
@@ -791,7 +794,7 @@ function openFix(y,k){const n=YD(y).noms.find(x=>x.k===k);if(!n)return;const d=$
  <label style="font-size:12.5px">파트·직무<br><input id="fx-xpart" value="${esc((n.ext&&n.ext.part)||"")}" style="width:120px"></label></div>
  <datalist id="fx-kinds"><option value="해외법인"><option value="도급"><option value="파견"><option value="기타"></datalist>
  <datalist id="fx-teams"></datalist>
- <div class="row" style="margin-top:8px;gap:8px"><button class="btn" type="button" id="fx-xsave">명부 외 직원으로 저장</button>${n.ext?`<button class="btn sec" type="button" id="fx-xdel">지정 해제</button>`:""}</div>`}
+ <div class="row" style="margin-top:8px;gap:8px"><button class="btn" type="button" id="fx-xsave">명부 외 직원으로 저장</button>${n.ext&&!n.ext.auto?`<button class="btn sec" type="button" id="fx-xdel">지정 해제</button>`:""}</div>`}
  <div class="fbar" style="margin-top:12px">${manual?`<button class="btn sec" type="button" id="fx-auto">자동 매칭으로 되돌리기</button>`:""}<button class="btn sec" type="button" onclick="this.closest('dialog').close()">닫기</button></div>`;
  const draw=()=>{const nm=$("#fx-name").value.trim(),dp=$("#fx-dept").value.trim(),q=nm.replace(/\s+/g,"");
   const list=S.emps.map(e=>({e,s:fixScore(e,nm,dp)+(q&&(e.id===q||String(e.id).includes(q))?200:0)})).filter(x=>x.s>0||!nm).sort((a,b)=>b.s-a.s||a.e.name.localeCompare(b.e.name,"ko")).slice(0,15);
@@ -803,7 +806,7 @@ function openFix(y,k){const n=YD(y).noms.find(x=>x.k===k);if(!n)return;const d=$
  if(!n.emp){const tl=()=>{const dv=$("#fx-xdiv").value;$("#fx-teams").innerHTML=[...new Set(S.emps.filter(e=>!dv||(e.div||e.corp)===dv).map(e=>e.team).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko")).map(v=>`<option value="${esc(v)}">`).join("")};$("#fx-xdiv").onchange=tl;tl();
   $("#fx-xsave").onclick=()=>{const v=id=>$(id).value.trim(),m={name:v("#fx-xname"),kind:v("#fx-xkind"),div:v("#fx-xdiv"),team:v("#fx-xteam"),part:v("#fx-xpart")};
    if(!m.div){alert("본부를 골라 주세요");$("#fx-xdiv").focus();return}const all=MAN(y);all[n.k]=m;LS.set("award.man."+y,all);buildYear(y);renderAll();d.close();toast(`${m.name||n.name} → ${m.div}${m.team?" · "+m.team:""}로 묶었습니다`)};
-  if(n.ext)$("#fx-xdel").onclick=()=>{const all=MAN(y);delete all[n.k];LS.set("award.man."+y,all);buildYear(y);renderAll();d.close();toast("지정을 해제했습니다")}}
+  if(n.ext&&!n.ext.auto)$("#fx-xdel").onclick=()=>{const all=MAN(y);delete all[n.k];LS.set("award.man."+y,all);buildYear(y);renderAll();d.close();toast("지정을 해제했습니다")}}
  d.showModal();$("#fx-name").focus()}
 document.addEventListener("click",e=>{const fx=e.target.closest("[data-fix]");if(fx){e.preventDefault();e.stopPropagation();openFix(fx.dataset.y,fx.dataset.fix);return}
  const fb=e.target.closest("[data-form]");if(fb){e.preventDefault();e.stopPropagation();openForm(fb.dataset.y,fb.dataset.form);return}
