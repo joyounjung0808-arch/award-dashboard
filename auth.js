@@ -1,2 +1,2 @@
 // 계정 목록 — set-password.ps1 로 만들거나 바꿉니다. 직접 고치지 마세요.
-window.AUTH={users:[{"id":"2010060124","salt":"4408d6e4b7123113ce919215eafb361b","iter":150000,"hash":"a3d469bdcf683b84b42e067a516a150b108028ec6d5db15f4ef77fde669793fc"}]};
+window.AUTH={users:[{"id":"2010060124","salt":"940d99e77a1fc637ef7d5cc69afca787","iter":150000,"hash":"564601365f1b06ce47585ab085f60de12d79dd7514f55a6e6cae333721402900","ks":"04e9e99af49d12f9d7d17dfc50567301","wk":"1CIULU7X96j88GEvsDT7FlatbEA9eJoucmBkhO6w6/uTuJ3TIUZ+H/21eialQDTNoacfNZMKq6Dm2NfhD4iBJWXlRx7gzU9RIKR/xSGPvOaIb32ebDnkFW3Jo9sLUsj+idfWe+oIci4ECpwDJWzQSdEJiy+iR3zBhrvOisDHha4="}]};
