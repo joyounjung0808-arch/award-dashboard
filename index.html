@@ -93,6 +93,10 @@ h3{margin:0}
 .tag{font-size:12px;padding:2px 7px;border:1px solid currentColor;white-space:nowrap;line-height:1.5}
 .flag{font-size:12px;padding:2px 7px;background:var(--amberbg);color:var(--amber);white-space:nowrap;line-height:1.5}
 .flag.red{background:#fdecea;color:var(--red)}
+.outbox{margin-top:10px;font-size:13px;border:1px solid #f3c2bd;background:#fff7f6;padding:8px 10px;border-radius:6px}.outbox summary{cursor:pointer;color:var(--red);font-weight:600}
+.outbox.on{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--red)}.outbox.on .btn{margin-left:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chip{font:inherit;font-size:12px;border:1px solid #e3c9c6;background:#fff;border-radius:14px;padding:2px 10px;cursor:pointer}.chip:hover{background:#fdecea}
+.outp{margin-top:18px;border-color:#f3c2bd}.outp h2{color:var(--red)}
 .flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 table{width:100%;border-collapse:collapse;background:var(--card);font-size:13.5px}
 th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
@@ -385,7 +389,7 @@ const yearsSorted=()=>Object.keys(CFG.years).sort((a,b)=>b-a);
 const S={view:"dash",aw:"",emps:[],byId:new Map(),empSrc:null,phDir:null,photos:new Map(),photoFiles:new Map(),phCache:new Map(),updated:null,
  Y:{} /* year -> {src:[],recs:[],noms:[],sig:"",unknown:Set} */};
 const YD=y=>S.Y[y]||(S.Y[y]={src:[],doc:[],recs:[],noms:[],sig:"",unknown:new Map()});
-const MAN=y=>LS.get("award.man."+y,{}),OV=y=>LS.get("award.ov."+y,{}),RV=y=>LS.get("award.rv."+y,{});
+const EX=y=>LS.get("award.ex."+y,{}),MAN=y=>LS.get("award.man."+y,{}),OV=y=>LS.get("award.ov."+y,{}),RV=y=>LS.get("award.rv."+y,{});
 
 /* ================= IndexedDB (파일 핸들) ================= */
 const idb=(()=>{let p;const db=()=>p||(p=new Promise((ok,no)=>{const r=indexedDB.open("award26",1);r.onupgradeneeded=()=>r.result.createObjectStore("h");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
@@ -519,7 +523,7 @@ function buildYear(y){
  const g=new Map();
  for(const r of d.recs){if(r.how==="제외")continue;const k=nomKey(r);
   if(!g.has(k))g.set(k,{y,k,emp:r.emp,name:r.emp?r.emp.name:r.name,dept:r.emp?r.emp.org:r.dept,recs:[]});g.get(k).recs.push(r)}
- const cut=cutOf(y);
+ const cut=cutOf(y),EXy=EX(y),RVy=RV(y);
  d.noms=[...g.values()].map(n=>{n.cnt={};for(const a of awards)n.cnt[a.id]=n.recs.filter(r=>r.award===a.id).length;n.cnt[""]=n.recs.filter(r=>!r.award).length;
   n.last=n.recs.reduce((m,r)=>r.time&&(!m||r.time>m)?r.time:m,null);n.div=divOf(n.emp);n.team=teamOf(n.emp,n);let mx=!n.emp&&MAN(y)[n.k];if(!n.emp&&!mx&&isNVN(n))mx={kind:"해외법인(NVN)",div:"모바일사업부",team:/nvn/i.test(n.dept)?n.dept:("NVN "+(n.dept||"")).trim(),auto:true};n.ext=mx||null;if(!n.emp){const ko=trOf(n.name,true);if(ko!==n.name)n.name=`${ko} (${n.name})`}if(mx){if(mx.div)n.div=mx.div;if(mx.team)n.team=mx.team;if(mx.name)n.name=mx.name}
   const f=[],e=n.emp;
@@ -529,7 +533,9 @@ function buildYear(y){
    if(/^(y|yes|o|유|있음|대상|1)$/i.test(e.disc)||/징계/.test(e.disc))f.push({t:"징계",red:true});
    if(/퇴직|퇴사|휴직|resign/i.test(e.stat))f.push({t:e.stat,red:true});
    for(const a of awards)if(a.leader&&n.cnt[a.id]&&!LEADER_RE.test(e.pos+" "+e.grade))f.push({t:awShort(a)+": 직책 확인"})}
-  if(n.recs.some(r=>r.dup))f.push({t:"중복 의심"});n.flags=f;return n});
+  if(n.recs.some(r=>r.dup))f.push({t:"중복 의심"});n.flags=f;
+  const ex=EXy[n.k],bad=n.recs.length&&n.recs.every(r=>(RVy[r.key]||{}).st==="부적합");
+  n.out=ex&&ex.st==="제외"?{reason:ex.reason||"",t:ex.t}:bad?{reason:[...new Set(n.recs.map(r=>(RVy[r.key]||{}).memo).filter(Boolean))].join(" / ")||"검토 상태 부적합",t:null}:null;return n});
 }
 /* 외국어(베트남어·영어) → 한국어 번역: 크롬 내장 번역기(Translator API)로 이 PC 안에서만 번역. 결과는 이 브라우저에 저장 */
 const TR={on:!!LS.get("award.tron",false),cache:LS.get("award.tr",{}),t:{},busy:false};
@@ -676,7 +682,7 @@ function addYear(){const last=yearsSorted()[0];const sug=String((+last||new Date
 $("#b-year-add2").onclick=addYear;
 $("#b-year-del").onclick=async()=>{const y=Y();if(Object.keys(CFG.years).length<2){alert("연도가 하나뿐이라 삭제할 수 없습니다");return}
  if(!confirm(`${y}년 설정과 이 브라우저에 저장된 ${y}년 검토 상태·메모를 삭제합니다.\n엑셀 원본 파일은 지워지지 않습니다. 계속할까요?`))return;
- delete CFG.years[y];delete S.Y[y];localStorage.removeItem("award.ov."+y);localStorage.removeItem("award.rv."+y);localStorage.removeItem("award.man."+y);await idb.set("resp:"+y,null);await idb.set("doc:"+y,null);await idb.set("snap:"+y,null);CFG.cur=yearsSorted()[0];saveCfg();S.aw="";renderAll();go("settings")};
+ delete CFG.years[y];delete S.Y[y];localStorage.removeItem("award.ov."+y);localStorage.removeItem("award.rv."+y);localStorage.removeItem("award.man."+y);localStorage.removeItem("award.ex."+y);await idb.set("resp:"+y,null);await idb.set("doc:"+y,null);await idb.set("snap:"+y,null);CFG.cur=yearsSorted()[0];saveCfg();S.aw="";renderAll();go("settings")};
 function addAward(name){const a=YC().awards;const id="a"+Date.now().toString(36);a.push({id,name:name||"새 포상",color:PAL[a.length%PAL.length],leader:false,kw:name?name.replace(/상$/,""):"",memo:""});saveCfg();buildAll();renderAll();
  setTimeout(()=>{const i=$(`#aw-rows tr[data-id="${id}"] input[data-f=name]`);if(i){i.focus();i.select()}},0)}
 $("#b-aw-add").onclick=()=>addAward();
@@ -720,9 +726,10 @@ function renderView(){const v=S.view;if(v==="dash")renderDash();else if(v==="tab
 function renderDash(){
  const y=Y(),d=YD(y),aws=YC().awards,recs=d.recs.filter(r=>r.how!=="제외");if(!recs.length&&!d.noms.length)return;
  const unm=recs.filter(r=>!r.emp).length,fl=d.noms.filter(n=>n.flags.some(f=>f.red)).length,today=recs.filter(r=>ymd(r.time)===ymd(new Date())).length;
- $("#kpis").innerHTML=`<div class="kpi"><span>총 추천</span><b>${recs.length}</b></div><div class="kpi"><span>추천 받은 인원</span><b>${d.noms.length}</b></div>`+
+ const outN=d.noms.filter(n=>n.out);
+ $("#kpis").innerHTML=`<div class="kpi"><span>총 추천</span><b>${recs.length}</b></div><div class="kpi"><span>추천 대상 인원</span><b>${d.noms.length-outN.length}</b></div>`+
   aws.map(a=>`<div class="kpi"><span><i style="background:${a.color}"></i>${esc(a.name)}</span><b>${recs.filter(r=>r.award===a.id).length}</b></div>`).join("")+
-  `<div class="kpi"><span>오늘 접수</span><b>${today}</b></div><div class="kpi${unm?" warn":""}"><span>명부 매칭 필요</span><b>${unm}</b></div><div class="kpi${fl?" warn":""}"><span>추천 제외 의심 인원</span><b>${fl}</b></div>`;
+  `<div class="kpi"><span>오늘 접수</span><b>${today}</b></div><div class="kpi${unm?" warn":""}"><span>명부 매칭 필요</span><b>${unm}</b></div><div class="kpi${fl?" warn":""}"><span>추천 제외 의심 인원</span><b>${fl}</b></div><div class="kpi"><span>추천 제외 (HR 부적합)</span><b>${outN.length}</b></div>`;
  const st=toDate(YC().start)||new Date(recs.reduce((m,r)=>r.time&&r.time<m?r.time:m,new Date())),dl=toDate(YC().dead)||new Date();
  const end=new Date(Math.min(Date.now(),dl)),days=[];for(let x=new Date(st.getFullYear(),st.getMonth(),st.getDate());x<=end&&days.length<120;x=new Date(x.getFullYear(),x.getMonth(),x.getDate()+1))days.push(ymd(x));
  const dc=Object.fromEntries(days.map(x=>[x,0]));for(const r of recs){const k=ymd(r.time);if(k in dc)dc[k]++}const mx=Math.max(1,...Object.values(dc));
@@ -732,12 +739,12 @@ function renderDash(){
  $("#orgs").innerHTML=os.slice(0,10).map(([k,v])=>`<div class="hb"><span class="t" title="${esc(k)}">${esc(k)}</span><div class="b"><div style="width:${v/om*100}%"></div></div><span class="n">${v}</span></div>`).join("")||"<p class='note'>데이터 없음</p>";
  fillDiv($("#v-dash .fdiv"),d.noms);
  const q=qv(),dvv=dv(),s=$("#sort").value,tot=n=>S.aw?(n.cnt[S.aw==="?"?"":S.aw]):n.recs.length;
- const list=d.noms.filter(n=>nomAw(n)&&(!dvv||n.div===dvv)&&(!q||n.recs.some(r=>recQ(r,q))||(n.name+n.dept).toLowerCase().includes(q)))
+ const list=d.noms.filter(n=>!n.out&&nomAw(n)&&(!dvv||n.div===dvv)&&(!q||n.recs.some(r=>recQ(r,q))||(n.name+n.dept).toLowerCase().includes(q)))
   .sort(s==="name"?(a,b)=>a.name.localeCompare(b.name,"ko"):s==="org"?(a,b)=>(a.dept||"").localeCompare(b.dept||"","ko")||a.name.localeCompare(b.name,"ko"):s==="recent"?(a,b)=>(b.last||0)-(a.last||0):(a,b)=>tot(b)-tot(a)||a.name.localeCompare(b.name,"ko"));
- $("#cards").innerHTML=list.length?`<div class="grid">${list.map(n=>{const e=n.emp;return`<button type="button" class="card" data-k="${esc(n.k)}" data-y="${y}">${phHTML(n)}<div>
+ $("#cards").innerHTML=(list.length?`<div class="grid">${list.map(n=>{const e=n.emp;return`<button type="button" class="card" data-k="${esc(n.k)}" data-y="${y}">${phHTML(n)}<div>
   <h3>${esc(n.name)}<small>${esc(e?[e.grade,e.pos].filter(Boolean).join(" · "):"")}</small></h3>
   <div class="meta">${esc(e?e.org:(n.dept||"소속 미기재"))}${e&&e.hire?`<br>입사 ${ymd(e.hire)} · ${tenure(e.hire,y)}`:""}${e?`<br>사번 ${esc(e.id)}`:""}</div>
-  <div class="aw">${aws.filter(a=>n.cnt[a.id]).map(a=>tagHTML(y,a.id,`${awShort(a)} ${n.cnt[a.id]}`)).join("")}${n.cnt[""]?tagHTML(y,"",`미분류 ${n.cnt[""]}`):""}</div>${flagsHTML(n.flags)}</div></button>`}).join("")}</div>`:`<div class="empty">조건에 맞는 후보자가 없습니다</div>`}
+  <div class="aw">${aws.filter(a=>n.cnt[a.id]).map(a=>tagHTML(y,a.id,`${awShort(a)} ${n.cnt[a.id]}`)).join("")}${n.cnt[""]?tagHTML(y,"",`미분류 ${n.cnt[""]}`):""}</div>${flagsHTML(n.flags)}</div></button>`}).join("")}</div>`:`<div class="empty">조건에 맞는 후보자가 없습니다</div>`)+outHTML(y,d.noms.filter(n=>n.out&&nomAw(n)&&(!dvv||n.div===dvv)))}
 
 function renderTable(){
  const y=Y(),d=YD(y);fillDiv($("#v-table .fdiv"),d.noms);const q=qv(),dvv=dv(),sr=$("#v-table .showRec").checked,rv=RV(y);
@@ -752,10 +759,10 @@ function renderTable(){
 function orgYears(){const v=$("#o-year").value;return v==="all"?yearsSorted().filter(y=>YD(y).recs.length):[v||Y()]}
 function orgData(){const q=qv(),dvv=dv(),tv=$("#o-team").value;const out=[];
  for(const y of orgYears()){const aw=S.aw&&orgYears().length===1?S.aw:"";
-  const noms=YD(y).noms.filter(n=>(!aw||(aw==="?"?n.cnt[""]:n.cnt[aw]))&&(!dvv||n.div===dvv)&&(!tv||n.team===tv)&&(!q||(n.name+n.dept).toLowerCase().includes(q)));
+  const all=YD(y).noms.filter(n=>(!aw||(aw==="?"?n.cnt[""]:n.cnt[aw]))&&(!dvv||n.div===dvv)&&(!tv||n.team===tv)&&(!q||(n.name+n.dept).toLowerCase().includes(q))),noms=all.filter(n=>!n.out);
   const divs=new Map();for(const n of noms){if(!divs.has(n.div))divs.set(n.div,new Map());const t=divs.get(n.div);if(!t.has(n.team))t.set(n.team,[]);t.get(n.team).push(n)}
   const ds=[...divs.entries()].sort((a,b)=>a[0].startsWith("(")-b[0].startsWith("(")||a[0].localeCompare(b[0],"ko")).map(([dn,tm])=>({name:dn,teams:[...tm.entries()].sort((a,b)=>a[0].localeCompare(b[0],"ko")).map(([tn,ns])=>({name:tn,noms:ns.sort((a,b)=>b.recs.length-a.recs.length||a.name.localeCompare(b.name,"ko"))}))}));
-  out.push({y,aw,divs:ds,count:noms.length,recs:noms.reduce((s,n)=>s+n.recs.length,0)})}
+  out.push({y,aw,divs:ds,count:noms.length,recs:noms.reduce((s,n)=>s+n.recs.length,0),outs:all.filter(n=>n.out)})}
  return out}
 function renderOrg(){
  const ys=$("#o-year"),cur=ys.value||Y();ys.innerHTML=yearsSorted().map(y=>`<option value="${y}"${y===cur?" selected":""}>${y}년</option>`).join("")+`<option value="all"${cur==="all"?" selected":""}>전체 연도</option>`;
@@ -771,7 +778,7 @@ function renderOrg(){
   ${t.noms.map(n=>{const e=n.emp;return`<tr data-k="${esc(n.k)}" data-y="${Yd.y}"><td style="width:52px">${phHTML(n,"s")}</td><td><span class="nm">${esc(n.name)}</span><small style="color:var(--mut)"> ${esc(e?[e.grade,e.pos].filter(Boolean).join(" · "):"")}</small><button class="btn sec fixb${e?"":" need"}" type="button" data-fix="${esc(n.k)}" data-y="${Yd.y}" title="이름·소속 오타를 고쳐 명부의 직원과 연결">${e?"수정":n.ext?"수정":"명부 연결"}</button>${!e&&n.ext?`<div class="meta">${esc([n.ext.kind,n.ext.part].filter(Boolean).join(" · ")||"명부 외")}</div>`:""}${e?`<div class="meta">${esc(e.id)}${n.recs.some(r=>r.how==="수동")?" · 수동 연결":""}</div>`:""}</td>
    <td>${esc(e?e.part:"")}</td><td style="white-space:nowrap">${e&&e.hire?`${ymd(e.hire)}<div class="meta">${tenure(e.hire,Yd.y)}</div>`:""}</td>
    ${aws.map(a=>`<td class="c">${n.cnt[a.id]||""}</td>`).join("")}<td class="c"><b>${n.recs.length}</b></td><td>${flagsHTML(n.flags)}</td>${withCase?`<td class="txt">${esc(clip(n.recs[0].what||n.recs[0].res,90))}</td>`:""}<td><button class="btn sec fmb" type="button" data-form="${esc(n.k)}" data-y="${Yd.y}">추천서</button></td></tr>`}).join("")}
-  </tbody></table></div>`).join("")}).join(""):`<div class="empty">조건에 맞는 후보자가 없습니다</div>`)}).join("")}
+  </tbody></table></div>`).join("")}).join(""):`<div class="empty">조건에 맞는 후보자가 없습니다</div>`)+outHTML(Yd.y,Yd.outs)}).join("")}
 
 function renderCheck(){
  const y=Y(),d=YD(y);const chk=d.recs.filter(r=>!r.emp||r.how==="제외");const fl=d.noms.filter(n=>n.emp&&n.flags.length);
@@ -802,7 +809,7 @@ $("#v-settings").addEventListener("click",e=>{const d=e.target.closest("[data-de
 const STS=["미검토","적합","보완 필요","부적합"];
 function stSel(y,r,rv){const v=(rv[r.key]||{}).st||"미검토";return`<select data-st="${esc(r.key)}" data-y="${y}" aria-label="검토 상태">${STS.map(s=>`<option${s===v?" selected":""}>${s}</option>`).join("")}</select>`}
 document.addEventListener("change",e=>{const t=e.target;
- if(t.dataset.st||t.dataset.memo){const y=t.dataset.y,rv=RV(y),k=t.dataset.st||t.dataset.memo;rv[k]={...(rv[k]||{}),[t.dataset.st?"st":"memo"]:t.value};LS.set("award.rv."+y,rv)}
+ if(t.dataset.st||t.dataset.memo){const y=t.dataset.y,rv=RV(y),k=t.dataset.st||t.dataset.memo;rv[k]={...(rv[k]||{}),[t.dataset.st?"st":"memo"]:t.value};LS.set("award.rv."+y,rv);if(t.dataset.st){buildYear(y);if(!$("#dlg").open)renderAll();else{renderNav();renderView()}}}
  if(t.dataset.mk){const id=t.value.split("|").pop().trim();if(S.byId.has(id)){const ov=OV(Y());ov[t.dataset.mk]=id;LS.set("award.ov."+Y(),ov);buildYear(Y());renderAll()}else if(t.value)alert("목록에서 직원을 골라 주세요")}});
 document.addEventListener("input",e=>{if(e.target.matches(".q,.fdiv,#sort,.showRec,#o-year,#o-team,#o-case"))renderView()});
 /* 본부·팀별 리스트: 이름·소속 오타를 HR이 직접 고쳐 명부 직원과 연결 */
@@ -848,10 +855,25 @@ document.addEventListener("click",e=>{const fx=e.target.closest("[data-fix]");if
  const n=e.target.closest("[data-none]");if(n){const ov=OV(Y()),k=n.dataset.none;if(ov[k]==="__none")delete ov[k];else ov[k]="__none";LS.set("award.ov."+Y(),ov);buildYear(Y());renderAll();return}
  const c=e.target.closest("[data-k]");if(c&&!e.target.closest("dialog")){e.preventDefault();$("#dlg").classList.remove("fd");openNom(c.dataset.y||Y(),c.dataset.k)}
  const x=e.target.closest("[data-xlsx]");if(x)exportXlsx()});
+/* ===== 추천 제외 (HR 부적합) ===== 사유와 함께 제외 인원으로 따로 모으고, '다시 추천으로' 되돌릴 수 있음 */
+function outHTML(y,ns){if(!ns.length)return"";return`<div class="panel outp"><h2>추천 제외 인원 (${ns.length}명) <small style="font-size:13px;color:var(--mut);font-weight:500">${y}년 · HR 검토 부적합</small></h2>
+ <div class="tw"><table><thead><tr><th>성명</th><th>본부 · 팀</th><th>추천</th><th>제외 사유</th><th>제외일</th><th></th></tr></thead><tbody>${ns.sort((a,b)=>a.div.localeCompare(b.div,"ko")||a.name.localeCompare(b.name,"ko")).map(n=>`<tr><td><a href="#" data-k="${esc(n.k)}" data-y="${y}">${esc(n.name)}</a></td><td>${esc(n.div)} · ${esc(n.team)}</td><td>${n.recs.length}건</td><td class="txt">${esc(n.out.reason)||"-"}</td><td style="white-space:nowrap">${n.out.t?ymd(new Date(n.out.t)):""}</td>
+ <td style="white-space:nowrap"><button class="btn sec" type="button" data-back="${esc(n.k)}" data-y="${y}">다시 추천으로</button></td></tr>`).join("")}</tbody></table></div></div>`}
+function setOut(y,k,reason){const n=YD(y).noms.find(x=>x.k===k);if(!n)return;const ex=EX(y),rv=RV(y);
+ if(reason===null){delete ex[k];for(const r of n.recs)if((rv[r.key]||{}).st==="부적합")rv[r.key]={...rv[r.key],st:"미검토"}}
+ else{ex[k]={st:"제외",reason,t:Date.now()};for(const r of n.recs)rv[r.key]={...(rv[r.key]||{}),st:"부적합"}}
+ LS.set("award.ex."+y,ex);LS.set("award.rv."+y,rv);buildYear(y);renderAll();toast(reason===null?`${n.name} — 다시 추천 대상으로 돌렸습니다`:`${n.name} — 추천 제외로 분류했습니다`)}
+function outBox(y,n){const sug=[...new Set(n.flags.filter(f=>f.red).map(f=>f.t).concat(["사례 구체성 부족","포상 취지와 맞지 않음","중복 추천","본인·이해관계 추천"]))];
+ return n.out?`<div class="outbox on"><b>추천 제외</b> · 사유: ${esc(n.out.reason)||"-"}${n.out.t?` · ${ymd(new Date(n.out.t))}`:""}<button class="btn sec" type="button" data-back="${esc(n.k)}" data-y="${y}">다시 추천으로</button></div>`
+ :`<details class="outbox"><summary>부적합 — 추천 제외로 분류</summary><div class="chips">${sug.map(t=>`<button type="button" class="chip" data-chip="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+ <div class="row" style="gap:8px;margin-top:6px"><input class="out-reason" placeholder="제외 사유 (필수)" style="flex:1"><button class="btn danger" type="button" data-out="${esc(n.k)}" data-y="${y}">추천 제외</button></div></details>`}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-back]");if(b){e.preventDefault();e.stopPropagation();setOut(b.dataset.y,b.dataset.back,null);if($("#dlg").open)$("#dlg").close();return}
+ const c=e.target.closest("[data-chip]");if(c){const i=c.closest(".outbox").querySelector(".out-reason");i.value=i.value?i.value+", "+c.dataset.chip:c.dataset.chip;return}
+ const o=e.target.closest("[data-out]");if(o){const r=o.closest(".outbox").querySelector(".out-reason").value.trim();if(!r){alert("제외 사유를 적어 주세요");return}setOut(o.dataset.y,o.dataset.out,r);if($("#dlg").open)$("#dlg").close()}},true);
 function openNom(y,k){const n=YD(y).noms.find(x=>x.k===k);if(!n)return;const e=n.emp,sr=$("#v-table .showRec").checked,rv=RV(y),aws=CFG.years[y].awards;
  $("#dlg").innerHTML=`<div class="dh">${phHTML(n)}<div><h2>${esc(n.name)} <small style="font-size:14px;color:var(--mut);font-weight:500">${y}년</small></h2>
  ${e?`<dl><dt>사번</dt><dd>${esc(e.id)}</dd><dt>소속</dt><dd>${esc(e.org)}</dd><dt>직급·직책</dt><dd>${esc([e.grade,e.pos].filter(Boolean).join(" · ")||"-")}</dd><dt>입사일</dt><dd>${ymd(e.hire)||"-"} ${e.hire?`(${tenure(e.hire,y)}, ${ymd(baseOf(y))} 기준)`:""}</dd>${e.stat?`<dt>재직</dt><dd>${esc(e.stat)}</dd>`:""}</dl>`:`<p>명부에서 찾지 못했습니다. 입력된 소속: ${esc(n.dept||"-")}<br>'확인 필요'에서 직원을 연결해 주세요.</p>`}
- <div class="aw" style="margin-top:10px">${aws.filter(a=>n.cnt[a.id]).map(a=>tagHTML(y,a.id,`${a.name} ${n.cnt[a.id]}건`)).join("")}</div>${flagsHTML(n.flags)}</div>
+ <div class="aw" style="margin-top:10px">${aws.filter(a=>n.cnt[a.id]).map(a=>tagHTML(y,a.id,`${a.name} ${n.cnt[a.id]}건`)).join("")}</div>${flagsHTML(n.flags)}${outBox(y,n)}</div>
  <button class="x" type="button" aria-label="닫기" onclick="this.closest('dialog').close()">×</button></div>
  <div class="recs">${n.recs.map((r,i)=>`<div class="rec"><div class="top"><span>${tagHTML(y,r.award,r.award?undefined:r.awardRaw||"미분류")} &nbsp;추천 ${i+1} · ${ymdhm(r.time)}${r.dup?' · <span class="flag">중복 의심</span>':""}</span>${sr&&r.who?`<span>추천인: ${esc(r.who)}</span>`:""}</div>
  <div class="q"><b>언제</b><span>${esc(r.when)||"-"}</span><b>무엇을</b><span>${esc(r.what)||"-"}</span><b>결과</b><span>${esc(r.res)||"-"}</span></div>${r.o&&(r.o.what!==r.what||r.o.res!==r.res||r.o.when!==r.when)?`<details style="margin-top:4px;font-size:12.5px;color:var(--mut)"><summary>원문 보기 (자동 번역됨)</summary>언제: ${esc(r.o.when)||"-"}<br>무엇을: ${esc(r.o.what)||"-"}<br>결과: ${esc(r.o.res)||"-"}</details>`:""}
@@ -899,8 +921,8 @@ function exportXlsx(){
  const s1=[],s2=[];
  for(const y of ys){const aws=CFG.years[y].awards,rv=RV(y);const aw=ys.length===1?S.aw:"";
   const noms=YD(y).noms.filter(n=>(!aw||(aw==="?"?n.cnt[""]:n.cnt[aw]))&&(!dvv||n.div===dvv)&&(!tv||n.team===tv)&&(!q||(n.name+n.dept).toLowerCase().includes(q)||n.recs.some(r=>recQ(r,q))))
-   .sort((a,b)=>a.div.localeCompare(b.div,"ko")||a.team.localeCompare(b.team,"ko")||b.recs.length-a.recs.length);
-  for(const n of noms){const e=n.emp||{};const o={"연도":+y,"본부":n.div,"팀":n.team,"파트":e.part||n.ext?.part||"","구분":e.id?"":(n.ext?.kind||"명부 외"),"사번":e.id||"","성명":n.name,"법인":e.corp||"","직급":e.grade||"","직책":e.pos||"","입사일":ymd(e.hire),"근속":tenure(e.hire,y)};
+   .sort((a,b)=>!!a.out-!!b.out||a.div.localeCompare(b.div,"ko")||a.team.localeCompare(b.team,"ko")||b.recs.length-a.recs.length);
+  for(const n of noms){const e=n.emp||{};const o={"추천 상태":n.out?"추천 제외":"추천","제외 사유":n.out?n.out.reason:"","연도":+y,"본부":n.div,"팀":n.team,"파트":e.part||n.ext?.part||"","구분":e.id?"":(n.ext?.kind||"명부 외"),"사번":e.id||"","성명":n.name,"법인":e.corp||"","직급":e.grade||"","직책":e.pos||"","입사일":ymd(e.hire),"근속":tenure(e.hire,y)};
    for(const a of aws)o[a.name]=n.cnt[a.id];if(n.cnt[""])o["미분류"]=n.cnt[""];o["총 추천"]=n.recs.length;o["최근 추천"]=ymdhm(n.last);o["확인 사항"]=n.flags.map(f=>f.t).join(", ");o["입력 소속(미매칭)"]=n.emp?"":n.dept;s1.push(o);
    for(const r of n.recs){if(aw&&!(aw==="?"?!r.award:r.award===aw))continue;const rr=rv[r.key]||{};const x={"연도":+y,"접수시각":ymdhm(r.time),"포상":awOf(y,r.award)?.name||r.awardRaw,"본부":n.div,"팀":n.team,"사번":e.id||"","성명":n.name,"입력 이름":r.name,"입력 소속":r.dept,"매칭":r.how,
     "직급":e.grade||"","직책":e.pos||"","입사일":ymd(e.hire),"체크한 행동":r.beh.map(b=>typeof b==="number"?b+". "+BEH[b-1]:b).join(" / "),"언제":r.when,"무엇을":r.what,"결과":r.res,"원문(번역 전)":r.o&&(r.o.what!==r.what||r.o.res!==r.res||r.o.when!==r.when)?[r.o.when,r.o.what,r.o.res].filter(Boolean).join(" / "):"","중복 의심":r.dup?"Y":"","검토 상태":rr.st||"미검토","검토 메모":rr.memo||"","응답파일":r.src,"응답ID":r.id};
@@ -1017,7 +1039,7 @@ async function unwrapKey(pw,u){const k=await crypto.subtle.importKey("raw",new T
  return openBox(b64d(u.wk),kek,new Uint8Array(0))}
 function applyEdits(E){const ks=E&&E.keys;if(!ks)return;
  for(const[k,v]of Object.entries(ks)){if(k==="award.cfg"){if(!localStorage.getItem("award.cfg")||(E.cfgT||0)>LS.get("award.cfgT",0)){const cur=CFG.cur;CFG=v;if(CFG.years&&CFG.years[cur])CFG.cur=cur;LS.set("award.cfg",CFG);LS.set("award.cfgT",E.cfgT||0)}}
-  else if(/^award\.(ov|rv|man)\.\d{4}$|^award\.tr$/.test(k)&&v&&typeof v==="object")LS.set(k,{...v,...LS.get(k,{})})}
+  else if(/^award\.(ov|rv|man|ex)\.\d{4}$|^award\.tr$/.test(k)&&v&&typeof v==="object")LS.set(k,{...v,...LS.get(k,{})})}
  TR.cache=LS.get("award.tr",{})}
 async function loadBundle(dk){const r=await fetch("data.enc?"+Date.now(),{cache:"no-store"});if(r.status===404)return null;if(!r.ok)throw new Error("내려받기 실패 "+r.status);
  const buf=new Uint8Array(await r.arrayBuffer()),magic=buf.slice(0,4);if(new TextDecoder().decode(magic)!=="AWD1")throw new Error("데이터 형식이 다릅니다");
@@ -1036,7 +1058,7 @@ async function startData(id,dk){const u=AUTH_USERS.find(x=>x.id===id);
  try{const ok=await loadBundle(b64d(dk));if(ok){if(!S.photos.size){try{const pd=await idb.get("ph");if(pd&&await pd.queryPermission({mode:"read"})==="granted"){S.phDir=pd;const n=await loadPhotos(await readDir(pd));stepOk("#s-ph",`${pd.name} · 사진 ${n}장`);renderAll()}}catch{}}go(YD(Y()).recs.length?"dash":"connect");return}stepNo("#s-bundle","아직 올린 데이터가 없습니다. 관리 PC에서 publish-data.ps1을 실행해 주세요.")}
  catch(e){console.error(e);stepNo("#s-bundle","열지 못했습니다: "+e.message)}
  restore()}
-$("#b-edits").onclick=()=>{const keys={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^award\.(cfg|ov\.\d{4}|rv\.\d{4}|man\.\d{4}|tr)$/.test(k))keys[k]=LS.get(k,null)}
+$("#b-edits").onclick=()=>{const keys={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^award\.(cfg|ov\.\d{4}|rv\.\d{4}|man\.\d{4}|ex\.\d{4}|tr)$/.test(k))keys[k]=LS.get(k,null)}
  const t=new Date(),pad=n=>String(n).padStart(2,"0"),a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob([JSON.stringify({v:1,t:+t,cfgT:LS.get("award.cfgT",0),keys})],{type:"application/json"}));
  a.download=`대시보드_수정내용_${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
