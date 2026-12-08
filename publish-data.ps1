@@ -39,6 +39,10 @@ try {
 
   $ms = New-Object IO.MemoryStream; $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress)
   $gz.Write($raw, 0, $raw.Length); $gz.Close(); $zip = $ms.ToArray()
+  # 내용이 지난번과 같으면 올리지 않음 (암호문은 매번 달라지므로 원문 지문으로 비교)
+  $state = Join-Path $PSScriptRoot 'publish-data.state'
+  $fp = ConvertTo-Hex ([Security.Cryptography.SHA256]::Create().ComputeHash($raw))
+  if ((Test-Path $state) -and (Test-Path (Join-Path $PSScriptRoot 'data.enc')) -and ((Get-Content $state -Raw).Trim() -eq $fp)) { Say '바뀐 데이터가 없어 올리지 않았습니다.' 'Yellow'; if (-not $NoPause) { Read-Host '엔터를 누르면 닫힙니다' }; exit 0 }
   $magic = [Text.Encoding]::ASCII.GetBytes('AWD1')
   $enc = Protect-Bytes $zip $key $magic
   [IO.File]::WriteAllBytes((Join-Path $PSScriptRoot 'data.enc'), (Join-Bytes @($magic, $enc)))
@@ -53,6 +57,7 @@ try {
     git commit -q -m ("data " + (Get-Date -Format 'yyyy-MM-dd HH:mm')) | Out-Null
     git push -q
     if ($LASTEXITCODE -ne 0) { throw 'GitHub에 올리지 못했습니다 (git push 실패).' }
+    Set-Content -Path $state -Value $fp
     Say '올렸습니다. 1~2분 뒤 웹 주소에 반영됩니다.' 'Green'
   }
 } catch { Say ("오류: " + $_.Exception.Message) 'Red'; if (-not $NoPause) { Read-Host '엔터를 누르면 닫힙니다' }; exit 1 }
