@@ -217,6 +217,12 @@ body.locked #login{display:grid}
  <section id="v-connect" class="hidden">
   <div class="panel">
    <h2>데이터 연결</h2>
+   <div class="step" style="border:2px solid var(--blue,#1a44e0);margin-bottom:14px">
+    <h3>⚡ 포상 폴더 한 번에 연결 <span style="color:var(--blue,#1a44e0)">추천</span></h3>
+    <p>응답 엑셀·직원 명부·수기 추천서(.docx)를 한 폴더(예: D:\project\HR\포상)에 넣어 두고 그 폴더만 고르면 ①②④가 자동으로 연결됩니다. 크롬이 "파일 보기 허용?"을 물으면 <b>보기</b>를 누르세요.</p>
+    <div class="row"><button class="btn" id="b-all" type="button">포상 폴더 선택</button></div>
+    <div class="note" id="all-info" style="font-size:12.5px"></div>
+   </div>
    <div class="steps">
     <div class="step">
      <h3>① <span class="yy"></span>년 추천 응답 파일 <span style="color:var(--red)">필수</span></h3>
@@ -574,6 +580,21 @@ async function setDoc(y,src){YD(y).doc=src;YD(y).sig="";if(FS&&src.length&&(src[
  const i=YD(y).docInfo;if(i)toast(`수기 추천서 ${i.files}개에서 ${i.recs}건을 읽었습니다`+(i.warn.length?` · 확인 ${i.warn.length}건`:""))}
 $("#b-doc").onclick=async()=>{if(FS){try{await setDoc(Y(),await showOpenFilePicker({multiple:true,types:DT}))}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-doc").click()};
 $("#b-docdir").onclick=async()=>{if(window.showDirectoryPicker){try{await setDoc(Y(),[await showDirectoryPicker()])}catch(e){if(e.name!=="AbortError")alert(e.message)}}else $("#fi-doc").click()};
+/* 폴더 하나로 ①②④ 자동 연결: 엑셀은 첫 줄에 '사번'과 '성명/이름'이 있으면 명부, 아니면 응답 파일 */
+async function classifyXlsx(f){const rows=sheetRows(await readWB(f));const top=rows.slice(0,15).map(r=>r.map(c=>String(c).trim()));
+ return top.some(r=>r.some(c=>/^사번$|사원\s*번호/.test(c))&&r.some(c=>/^(성명|이름)$/.test(c)))?"emp":"resp"}
+async function connectFolder(dir){const y=Y(),resp=[],emps=[];let docs=0;
+ for await(const h of dir.values()){if(h.kind!=="file"||h.name.startsWith("~$"))continue;
+  if(/\.(xlsx|xls|csv)$/i.test(h.name)){try{(await classifyXlsx(await h.getFile())==="emp"?emps:resp).push(h)}catch(e){console.warn(h.name,e)}}
+  else if(/\.docx$/i.test(h.name))docs++}
+ if(emps.length){emps.sort((a,b)=>b.name.localeCompare(a.name));S.empSrc=emps[0];S.empSig="";await idb.set("emp",emps[0])}
+ YD(y).doc=docs?[dir]:[];await idb.set("doc:"+y,docs?[dir]:null);
+ $("#all-info").textContent=`${dir.name} 폴더 · 응답 ${resp.length}개(${resp.map(h=>h.name).join(", ")||"없음"}) · 명부 ${emps.length?emps[0].name:"없음"} · 추천서 ${docs}개`;
+ await setResp(y,resp);
+ if(!resp.length)alert("이 폴더에서 응답 엑셀을 찾지 못했습니다. ① 응답 파일 선택으로 직접 골라 주세요.");
+ else if(!emps.length)alert("이 폴더에서 직원 명부(첫 줄에 '사번'·'성명'이 있는 엑셀)를 찾지 못했습니다. ② 명부 선택으로 골라 주세요.")}
+$("#b-all").onclick=async()=>{if(!window.showDirectoryPicker){alert("크롬 또는 엣지에서 열어 주세요.");return}
+ try{await connectFolder(await showDirectoryPicker({id:"award-data",mode:"read"}))}catch(e){if(e.name!=="AbortError")alert("연결하지 못했습니다: "+e.message)}};
 $("#b-doc-x").onclick=async()=>{const d=YD(Y());d.doc=[];d.docInfo=null;d.sig="";await idb.set("doc:"+Y(),null);d.recs=d.recs.filter(r=>!r.manual);await loadAll(true);buildAll();renderAll()};
 $("#fi-doc").onchange=e=>{setDoc(Y(),[...e.target.files]);e.target.value=""};
 $("#fi-resp").onchange=e=>setResp(Y(),[...e.target.files]);
