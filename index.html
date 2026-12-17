@@ -86,6 +86,7 @@ h3{margin:0}
 .card:hover{border-color:var(--blue);box-shadow:0 2px 10px #1240e01a}
 .ph{width:76px;height:96px;background:var(--zone);display:grid;place-items:center;font-size:26px;font-weight:700;color:var(--blue);overflow:hidden;flex:none}
 .ph img{width:100%;height:100%;object-fit:cover}
+.ph.multi{display:flex;gap:1px}.ph.multi img{flex:1 1 0;width:0;min-width:0}
 .ph.s{width:40px;height:50px;font-size:16px}
 .card h3{font-size:17px;line-height:1.3}
 .card h3 small,.nm small{font-size:13px;font-weight:500;color:var(--mut);margin-left:4px}
@@ -590,14 +591,20 @@ const buildAll=()=>Object.keys(S.Y).forEach(y=>CFG.years[y]&&buildYear(y));
 
 /* ================= 사진 ================= */
 function photoKey(e){if(!e)return null;const P=S.photos;for(const t of[e.photo,e.photo&&e.photo.replace(/\.[^.]+$/,""),e.id,e.name,`${e.id}_${e.name}`,`${e.name}_${e.id}`,`${e.name}(${e.id})`,`${e.id}${e.name}`]){if(t&&P.has(String(t).toLowerCase()))return String(t).toLowerCase()}return null}
-function phHTML(n,cls=""){const k=photoKey(n.emp);return`<div class="ph ${cls}">${k?`<img src="${S.photos.get(k)}" alt="">`:esc((n.name||"?").slice(0,1))}</div>`}
+/* 명부 외(NVN 현채 등) 후보자는 추천서에 적힌 이름 = 사진 파일 이름으로 찾음. 한 응답에 두 명("A và B")이면 사진도 두 장 */
+const phName=s=>String(s??"").normalize("NFC").toLowerCase().replace(/\s+/g,"");
+function photoKeys(n){if(n.emp){const k=photoKey(n.emp);return k?[k]:[]}
+ if(!n.ext||!n.recs||!n.recs.length||n.recs.some(r=>r.how==="동명이인"))return[];
+ const by=new Map([...S.photos.keys()].map(k=>[phName(k),k]));return String(n.recs[0].name).normalize("NFC").split(/\s+và\s+|[,&\/]/i).map(s=>by.get(phName(s))).filter(Boolean)}
+function phHTML(n,cls=""){const ks=photoKeys(n);return`<div class="ph ${cls}${ks.length>1?" multi":""}">${ks.length?ks.map(k=>`<img src="${S.photos.get(k)}" alt="">`).join(""):esc((n.name||"?").slice(0,1))}</div>`}
 async function loadPhotos(files){for(const u of new Set(S.photos.values()))URL.revokeObjectURL(u);S.photos=new Map();S.photoFiles=new Map();S.phCache=new Map();let n=0;
  for(const f of files){if(!/\.(jpe?g|png|gif|webp|bmp|svg)$/i.test(f.name))continue;const u=URL.createObjectURL(f);n++;
   for(const k of[f.name.toLowerCase(),f.name.replace(/\.[^.]+$/,"").toLowerCase()]){S.photos.set(k,u)}}return n}
 async function readDir(dir){const files=[];for await(const h of dir.values()){if(h.kind==="file")files.push(await h.getFile())}return files}
-function photoPNG(e){const k=photoKey(e);if(!k)return Promise.resolve(null);if(S.phCache.has(k))return S.phCache.get(k);
- const p=new Promise(ok=>{const img=new Image();img.onload=()=>{const W=300,H=375,c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d");
-  const iw=img.naturalWidth||W,ih=img.naturalHeight||H,s=Math.max(W/iw,H/ih);x.fillStyle="#fff";x.fillRect(0,0,W,H);x.drawImage(img,(W-iw*s)/2,(H-ih*s)/2,iw*s,ih*s);ok(c.toDataURL("image/jpeg",.86))};img.onerror=()=>ok(null);img.src=S.photos.get(k)});
+function photoPNG(n){const ks=photoKeys(n),k=ks.join("|");if(!k)return Promise.resolve(null);if(S.phCache.has(k))return S.phCache.get(k);
+ const ld=u=>new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=u});
+ const p=Promise.all(ks.map(q=>ld(S.photos.get(q)))).then(is=>{is=is.filter(Boolean);if(!is.length)return null;const W=300,H=375,c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,W,H);
+  const w=W/is.length;is.forEach((img,i)=>{const iw=img.naturalWidth||w,ih=img.naturalHeight||H,s=Math.max(w/iw,H/ih);x.save();x.beginPath();x.rect(i*w,0,w-(i<is.length-1?2:0),H);x.clip();x.drawImage(img,i*w+(w-iw*s)/2,(H-ih*s)/2,iw*s,ih*s);x.restore()});return c.toDataURL("image/jpeg",.86)});
  S.phCache.set(k,p);return p}
 
 /* ================= 파일 읽기 ================= */
@@ -1022,7 +1029,7 @@ async function makePPT(){
      const chunk=t.noms.slice(p*per,(p+1)*per);
      for(let i=0;i<chunk.length;i++){const n=chunk[i],e=n.emp;const cx=0.5+(i%3)*4.18,cy=1.4+Math.floor(i/3)*2.8,cw=3.98,ch=2.62;
       s.addShape(pptx.ShapeType.rect,{x:cx,y:cy,w:cw,h:ch,fill:{color:"FFFFFF"},line:{color:LINE,width:1}});
-      const img=await photoPNG(e);
+      const img=await photoPNG(n);
       if(img)s.addImage({data:img,x:cx+0.15,y:cy+0.15,w:1.0,h:1.25});
       else{s.addShape(pptx.ShapeType.rect,{x:cx+0.15,y:cy+0.15,w:1.0,h:1.25,fill:{color:ZONE},line:{color:ZONE}});s.addText((n.name||"?").slice(0,1),{x:cx+0.15,y:cy+0.15,w:1.0,h:1.25,fontFace:F,fontSize:28,bold:true,color:BLUE,align:"center",valign:"middle"})}
       const tx=cx+1.3,tw=cw-1.42;
