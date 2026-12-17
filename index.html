@@ -584,7 +584,7 @@ document.addEventListener("change",async e=>{if(!e.target.classList.contains("tr
  if(TR.on){try{await Promise.all([trGet("vi"),trGet("en")])}catch(err){alert(err.message);TR.on=false;LS.set("award.tron",false);document.querySelectorAll(".trchk").forEach(x=>x.checked=false);return}}
  buildAll();renderAll();trRun()});
 /* 명부에 없는 NVN(베트남 법인) 직원은 모바일사업부로 묶음: 소속에 NVN이 있거나 이름·소속이 베트남어 표기 */
-const VN_RE=/[ăâđêôơưĂÂĐÊÔƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/;
+const VN_RE=/[ăâđêôơưĂÂĐÊÔƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
 const isNVN=n=>/nvn|베트남|vietnam/i.test(n.dept)||VN_RE.test(n.name+" "+n.dept);
 const nomKey=r=>r.emp?"E:"+r.emp.id:"U:"+normName(r.name)+"|"+r.dept.replace(/\s+/g,"");
 const buildAll=()=>Object.keys(S.Y).forEach(y=>CFG.years[y]&&buildYear(y));
