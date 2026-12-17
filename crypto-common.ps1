@@ -10,14 +10,16 @@ function ConvertTo-Hex([byte[]]$b) { -join ($b | ForEach-Object { $_.ToString('x
 function Join-Bytes { param([byte[][]]$parts) $ms = New-Object IO.MemoryStream; foreach ($p in $parts) { $ms.Write($p, 0, $p.Length) }; return ,$ms.ToArray() }
 function Get-Slice([byte[]]$b, [int]$start, [int]$len) { $o = New-Object byte[] $len; [Array]::Copy($b, $start, $o, 0, $len); return ,$o }
 
-function Get-DataKey([switch]$Create) {
-  if (Test-Path $script:KeyFile) {
-    $enc = [IO.File]::ReadAllBytes($script:KeyFile)
+# Scope 'nvn' = 베트남 현채인 전용 데이터(data-nvn.enc)의 별도 열쇠. 이 열쇠로는 전체 데이터(data.enc)를 풀 수 없음
+function Get-DataKey([switch]$Create, [string]$Scope = '') {
+  $kf = if ($Scope) { $script:KeyFile + '-' + $Scope } else { $script:KeyFile }
+  if (Test-Path $kf) {
+    $enc = [IO.File]::ReadAllBytes($kf)
     return ,([Security.Cryptography.ProtectedData]::Unprotect($enc, $null, 'CurrentUser'))
   }
   if (-not $Create) { throw "데이터 열쇠(.datakey)가 없습니다. 먼저 set-password.ps1 로 계정을 등록해 주세요." }
   $k = New-RandomBytes 64
-  [IO.File]::WriteAllBytes($script:KeyFile, [Security.Cryptography.ProtectedData]::Protect($k, $null, 'CurrentUser'))
+  [IO.File]::WriteAllBytes($kf, [Security.Cryptography.ProtectedData]::Protect($k, $null, 'CurrentUser'))
   return ,$k
 }
 

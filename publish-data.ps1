@@ -43,22 +43,41 @@ try {
   $state = Join-Path $PSScriptRoot 'publish-data.state'
   $fpSrc = ConvertTo-Json -InputObject ([ordered]@{ year = $obj.year; files = $obj.files; edits = $obj.edits }) -Depth 4 -Compress   # 시각(t) 제외
   $fp = ConvertTo-Hex ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($fpSrc)))
-  if ((Test-Path $state) -and (Test-Path (Join-Path $PSScriptRoot 'data.enc')) -and ((Get-Content $state -Raw).Trim() -eq $fp)) { Say '바뀐 데이터가 없어 올리지 않았습니다.' 'Yellow'; if (-not $NoPause) { Read-Host '엔터를 누르면 닫힙니다' }; exit 0 }
   $magic = [Text.Encoding]::ASCII.GetBytes('AWD1')
-  $enc = Protect-Bytes $zip $key $magic
-  [IO.File]::WriteAllBytes((Join-Path $PSScriptRoot 'data.enc'), (Join-Bytes @($magic, $enc)))
-  $names = ($list | ForEach-Object { $_.name }) -join ', '
-  Say ("암호화 완료: 파일 {0}개 ({1}){2}" -f $list.Count, $names, $(if ($ed) { " + 수정 내용 " + $ed.Name } else { '' })) 'Green'
+  $changed = @(); $states = @{}
+  if (-not ((Test-Path $state) -and (Test-Path (Join-Path $PSScriptRoot 'data.enc')) -and ((Get-Content $state -Raw).Trim() -eq $fp))) {
+    $enc = Protect-Bytes $zip $key $magic
+    [IO.File]::WriteAllBytes((Join-Path $PSScriptRoot 'data.enc'), (Join-Bytes @($magic, $enc)))
+    $names = ($list | ForEach-Object { $_.name }) -join ', '
+    Say ("암호화 완료: 파일 {0}개 ({1}){2}" -f $list.Count, $names, $(if ($ed) { " + 수정 내용 " + $ed.Name } else { '' })) 'Green'
+    $changed += 'data.enc'; $states[$state] = $fp
+  }
 
-  Set-Location $PSScriptRoot
-  git add data.enc
-  git diff --cached --quiet
-  if ($LASTEXITCODE -eq 0) { Say '바뀐 데이터가 없어 올리지 않았습니다.' 'Yellow' }
+  # 베트남 현채인 전용 데이터(data-nvn.enc): 현채인 추천·사진만 담고 별도 열쇠로 암호화. 실패해도 전체 데이터는 그대로 올림
+  try {
+    $nEnc = Join-Path $PSScriptRoot 'data-nvn.enc'; $nState = Join-Path $PSScriptRoot 'publish-data-nvn.state'
+    $pyArgs = @('-X', 'utf8', (Join-Path $PSScriptRoot 'build-nvn.py'), $Year, $DataDir, $(if ($ed) { $ed.FullName } else { '-' }), (Join-Path $PSScriptRoot 'index.html')) + $Extra
+    $o = @(& python $pyArgs)
+    if ($LASTEXITCODE -ne 0 -or $o.Count -ne 3) { throw 'build-nvn.py 실행 실패' }
+    if (-not ((Test-Path $nState) -and (Test-Path $nEnc) -and ((Get-Content $nState -Raw).Trim() -eq $o[0]))) {
+      $nRaw = [Text.Encoding]::UTF8.GetBytes($o[2])
+      $ms = New-Object IO.MemoryStream; $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress)
+      $gz.Write($nRaw, 0, $nRaw.Length); $gz.Close()
+      $nBox = Protect-Bytes $ms.ToArray() (Get-DataKey -Create -Scope 'nvn') $magic
+      [IO.File]::WriteAllBytes($nEnc, (Join-Bytes @($magic, $nBox)))
+      Say ("현채인 전용 암호화 완료: 추천 / 사진 = " + $o[1]) 'Green'
+      $changed += 'data-nvn.enc'; $states[$nState] = $o[0]
+    }
+  } catch { Say ("현채인 전용 데이터 오류 (전체 데이터는 계속 올림): " + $_.Exception.Message) 'Red' }
+
+  if (-not $changed.Count) { Say '바뀐 데이터가 없어 올리지 않았습니다.' 'Yellow' }
   else {
-    git commit -q -m ("data " + (Get-Date -Format 'yyyy-MM-dd HH:mm')) | Out-Null
+    Set-Location $PSScriptRoot
+    git add $changed
+    git commit -q -m ("data " + (Get-Date -Format 'yyyy-MM-dd HH:mm')) -- $changed | Out-Null
     git push -q
     if ($LASTEXITCODE -ne 0) { throw 'GitHub에 올리지 못했습니다 (git push 실패).' }
-    Set-Content -Path $state -Value $fp
+    foreach ($k in $states.Keys) { Set-Content -Path $k -Value $states[$k] }
     Say '올렸습니다. 1~2분 뒤 웹 주소에 반영됩니다.' 'Green'
   }
 } catch { Say ("오류: " + $_.Exception.Message) 'Red'; if (-not $NoPause) { Read-Host '엔터를 누르면 닫힙니다' }; exit 1 }
